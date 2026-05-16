@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 虚拟环境
+venv/
+env/
+.venv/
+
+# 模型文件（太大，不入库）
+models/asr/**/*.onnx
+models/asr/**/*.bin
+models/llm/*.gguf
+external/CT-Transformer-punctuation/cttpunctuator/src/onnx/*.onnx
+
+# 日志和录音
+logs/
+audio/recordings/
+storage/audio/
+*.log
+
+# 临时文件
+*.tmp
+*.bak
+.DS_Store
+
+# 打包产物
+build/
+dist/
+dist_release/
+*.dmg
+*.app/
+
+# 基准测试结果（保留报告，但不入库原始数据）
+benchmark/raw_outputs/
+
+# IDE
+.vscode/
+.idea/
+*.swp

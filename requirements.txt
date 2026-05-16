@@ -1,0 +1,28 @@
+# FastVoice Pro v2.0 dependencies
+
+# 沿用 v1.5.8 稳定栈
+PyQt6>=6.6.0
+pyobjc-core>=10.0; platform_system == "Darwin"
+pyobjc-framework-Quartz>=10.0; platform_system == "Darwin"
+pyobjc-framework-Cocoa>=10.0; platform_system == "Darwin"
+sounddevice>=0.4.6
+webrtcvad>=2.0.10
+sherpa-onnx>=1.10.0
+numpy>=1.24
+cn2an>=0.5.22
+
+# 标点 fallback（CT-Transformer，本地 external/）
+# 不通过 pip 安装
+
+# v2.0 新增 LLM 推理
+llama-cpp-python>=0.2.85   # Metal 后端会自动启用
+PyYAML>=6.0                 # Mode YAML 配置
+psutil>=5.9                 # 内存监控
+
+# v2.0 新增模型下载
+requests>=2.31
+tqdm>=4.66                  # 下载进度条
+
+# 测试
+pytest>=7.4
+pytest-asyncio>=0.21
