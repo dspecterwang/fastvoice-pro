@@ -10,10 +10,8 @@ MIRROR_PRIMARY="https://hf-mirror.com"
 MIRROR_FALLBACK="https://huggingface.co"
 
 # (repo, file, target_size_bytes)
+# v2.0 决策：只下 Qwen3-1.7B（其他历史候选已移除，不再做对比）
 MODELS=(
-  "Qwen/Qwen2.5-0.5B-Instruct-GGUF::qwen2.5-0.5b-instruct-q4_k_m.gguf::491400032"
-  "Qwen/Qwen2.5-1.5B-Instruct-GGUF::qwen2.5-1.5b-instruct-q4_k_m.gguf::1117320736"
-  "Qwen/Qwen2.5-3B-Instruct-GGUF::qwen2.5-3b-instruct-q4_k_m.gguf::2104932768"
   "Qwen/Qwen3-1.7B-GGUF::Qwen3-1.7B-Q8_0.gguf::1834426016"
 )
 
@@ -51,11 +49,10 @@ download_one() {
   return 1
 }
 
-echo "=== Downloading 4 candidate LLM models ==="
+echo "=== Downloading Qwen3-1.7B (v2.0 default) ==="
 for entry in "${MODELS[@]}"; do
-  download_one "$entry" &
+  download_one "$entry"
 done
-wait
 
 echo
 echo "=== Final status ==="

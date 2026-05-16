@@ -1,3 +1,0 @@
-download_loop.sh: 第 33 行：46124 Killed: 9               curl -L -C - --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 600 -s -o "$out" "${MIRROR}/${repo}/resolve/main/${file}" 2> /dev/null
-download_loop.sh: 第 33 行：46130 Killed: 9               curl -L -C - --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 600 -s -o "$out" "${MIRROR}/${repo}/resolve/main/${file}" 2> /dev/null
-download_loop.sh: 第 33 行：46136 Killed: 9               curl -L -C - --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 600 -s -o "$out" "${MIRROR}/${repo}/resolve/main/${file}" 2> /dev/null

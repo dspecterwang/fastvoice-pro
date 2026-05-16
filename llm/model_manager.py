@@ -32,35 +32,15 @@ class ModelSpec:
     description: str = ""
 
 
-# 内置候选模型清单（与 BENCHMARK.md 对应）
+# 内置候选模型清单（v2.0 用户决策：只用 Qwen3-1.7B）
+# 历史候选已移除：Qwen2.5-0.5B/1.5B/3B
 BUILTIN_MODELS: List[ModelSpec] = [
-    ModelSpec(
-        name="Qwen2.5-0.5B-Q4",
-        repo="Qwen/Qwen2.5-0.5B-Instruct-GGUF",
-        file="qwen2.5-0.5b-instruct-q4_k_m.gguf",
-        size_bytes=491_400_032,
-        description="极速档，~400MB，M5 上 ~120 tok/s",
-    ),
-    ModelSpec(
-        name="Qwen2.5-1.5B-Q4",
-        repo="Qwen/Qwen2.5-1.5B-Instruct-GGUF",
-        file="qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        size_bytes=1_117_320_736,
-        description="标准档，~1.1GB，M5 上 ~80 tok/s（推荐）",
-    ),
-    ModelSpec(
-        name="Qwen2.5-3B-Q4",
-        repo="Qwen/Qwen2.5-3B-Instruct-GGUF",
-        file="qwen2.5-3b-instruct-q4_k_m.gguf",
-        size_bytes=2_104_932_768,
-        description="质量档，~2.1GB，M5 上 ~50 tok/s",
-    ),
     ModelSpec(
         name="Qwen3-1.7B-Q8",
         repo="Qwen/Qwen3-1.7B-GGUF",
         file="Qwen3-1.7B-Q8_0.gguf",
         size_bytes=1_834_426_016,
-        description="新一代，~1.8GB（仅 Q8），M5 上 ~60 tok/s",
+        description="v2.0 默认 LLM，~1.8GB（仅官方 Q8），M5 上 ~60 tok/s",
     ),
 ]
 

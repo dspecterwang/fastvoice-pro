@@ -1,7 +1,0 @@
-[16:00:19] [DL try 1] Qwen_Qwen2.5-0.5B-Instruct-GGUF_qwen2.5-0.5b-instruct-q4_k_m.gguf
-  → fail, retry...
-[16:17:41] [DL try 2] Qwen_Qwen2.5-0.5B-Instruct-GGUF_qwen2.5-0.5b-instruct-q4_k_m.gguf
-  → done, size=550757141
-[16:17:52] [DL try 1] Qwen_Qwen2.5-1.5B-Instruct-GGUF_qwen2.5-1.5b-instruct-q4_k_m.gguf
-download_v3.sh: 第 22 行：46564 Killed: 9               curl -L -C - --retry 5 --retry-delay 5 --connect-timeout 30 --max-time 1800 -s -o "$OUTNAME" "$URL"
-  → fail, retry...
