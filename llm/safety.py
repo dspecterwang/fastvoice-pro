@@ -50,12 +50,14 @@ class SafetyChecker:
     def __init__(
         self,
         max_length_ratio: float = 2.5,
+        max_length_ratio_translate: float = 4.5,
         repeat_n: int = 5,
         repeat_threshold: int = 3,
         chinese_input_threshold: float = 0.7,
         chinese_output_min: float = 0.4,
     ):
         self.max_length_ratio = max_length_ratio
+        self.max_length_ratio_translate = max_length_ratio_translate
         self.repeat_n = repeat_n
         self.repeat_threshold = repeat_threshold
         self.chinese_input_threshold = chinese_input_threshold
@@ -74,8 +76,9 @@ class SafetyChecker:
 
         text = output_text.strip()
 
-        # 1. length
-        if len(text) > len(input_text) * self.max_length_ratio:
+        # 1. length（翻译 Mode 放宽，中→英常扩展 3-4 倍）
+        ratio = self.max_length_ratio_translate if is_translate_mode else self.max_length_ratio
+        if len(text) > len(input_text) * ratio:
             return CheckResult(False, "length_exceeded")
 
         # 2. meta language（可降级处理）

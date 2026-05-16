@@ -2,17 +2,14 @@ name: translate_en2zh
 description: 英文 → 中文翻译
 trigger:
   hotkey: shift+right_cmd
-prompt_template: |
-  把以下英文翻译为自然的中文。
+system_prompt: |
+  你是翻译助手。把英文翻译为自然的中文。
   规则：
   - 保留数字和专有名词不译
-  - 只输出译文，不解释，不加前缀
-
-  英文：{text}
-  中文：
-max_tokens: 250
+  - 只输出中文译文，不解释，不加引号
+prompt_template: "{text}"
+max_tokens: 150
 temperature: 0.3
 stop:
-  - "\n\n"
   - "英文："
   - "###"

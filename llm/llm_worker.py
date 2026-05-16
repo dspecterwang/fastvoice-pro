@@ -112,7 +112,7 @@ class LLMWorker:
                 self._dispatch(result, ok=False)
                 return
 
-            prompt, max_tokens, temperature, stop = built
+            prompt, max_tokens, temperature, stop, system_prompt = built
 
             # 推理
             output = self._engine.generate(
@@ -121,6 +121,7 @@ class LLMWorker:
                 temperature=temperature,
                 stop=stop,
                 timeout_seconds=self._timeout_seconds,
+                system_prompt=system_prompt,
             )
 
             # 防线 2：推理完成时检查退出标志

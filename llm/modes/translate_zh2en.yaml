@@ -2,18 +2,14 @@ name: translate_zh2en
 description: 中文 → 英文翻译
 trigger:
   hotkey: right_cmd
-prompt_template: |
-  Translate the following Chinese text to natural English.
+system_prompt: |
+  You are a translator. Translate Chinese to natural English.
   Rules:
   - Keep numbers and English terms unchanged
-  - Output only the translation, no explanation, no prefix
-
-  Chinese: {text}
-  English:
-max_tokens: 250
+  - Output ONLY the English translation, no explanation, no quotes
+prompt_template: "{text}"
+max_tokens: 150
 temperature: 0.3
 stop:
-  - "\n\n"
   - "Chinese:"
-  - "Note:"
   - "###"

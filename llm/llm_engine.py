@@ -15,6 +15,7 @@ LLM 推理引擎抽象层
 from __future__ import annotations
 
 import logging
+import re
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -44,8 +45,14 @@ class LLMEngine(ABC):
         temperature: float = 0.1,
         stop: Optional[List[str]] = None,
         timeout_seconds: float = 3.0,
+        system_prompt: Optional[str] = None,
     ) -> Optional[str]:
-        """生成文本。超时/失败返回 None。"""
+        """
+        生成文本。超时/失败返回 None。
+
+        如果 system_prompt 提供，使用 chat 接口（推荐 Qwen3 用 chat 接口 + /no_think）；
+        否则使用 raw completion。
+        """
         ...
 
     @abstractmethod
@@ -116,6 +123,8 @@ class LlamaCppEngine(LLMEngine):
             self._llama = None
             return False
 
+    _THINK_RE = re.compile(r'<think>.*?</think>', re.DOTALL)
+
     def generate(
         self,
         prompt: str,
@@ -123,24 +132,55 @@ class LlamaCppEngine(LLMEngine):
         temperature: float = 0.1,
         stop: Optional[List[str]] = None,
         timeout_seconds: float = 3.0,
+        system_prompt: Optional[str] = None,
     ) -> Optional[str]:
         if not self._loaded or self._llama is None:
             logger.error("generate() called but LLM not loaded")
             return None
 
         if stop is None:
-            stop = ["\n\n", "输入：", "Note:", "解释：", "###"]
+            # 用 "\n\n" 而非单 "\n"，因为 Qwen3 输出 <think>\n\n</think>\n\n答案 含单换行
+            stop = ["\n\n\n", "原文：", "Input:", "Chinese:", "English:", "###"]
 
         try:
             t0 = time.monotonic()
-            output = self._llama(
-                prompt,
-                max_tokens=max_tokens,
-                temperature=temperature,
-                stop=stop,
-                echo=False,
-            )
+
+            if system_prompt is not None:
+                # chat 接口（Qwen3 必须）
+                # /no_think 必须放在 user 消息开头才生效（实测，不是 system）
+                user_content = "/no_think\n" + prompt if "/no_think" not in prompt else prompt
+                messages = [
+                    {"role": "system", "content": system_prompt.replace("/no_think ", "").replace("/no_think", "")},
+                    {"role": "user", "content": user_content},
+                ]
+                output = self._llama.create_chat_completion(
+                    messages,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    stop=stop,
+                    repeat_penalty=1.2,
+                    top_p=0.9,
+                    top_k=40,
+                )
+                text = output["choices"][0]["message"]["content"]
+            else:
+                # raw completion（兼容老 prompt）
+                output = self._llama(
+                    prompt,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    stop=stop,
+                    echo=False,
+                    repeat_penalty=1.2,
+                    top_p=0.9,
+                    top_k=40,
+                )
+                text = output["choices"][0]["text"]
+
             elapsed = time.monotonic() - t0
+
+            # 过滤 Qwen3 的 <think> 块（如果 /no_think 没生效兜底）
+            text = self._THINK_RE.sub('', text or '').strip()
 
             if elapsed > timeout_seconds:
                 logger.warning(
@@ -149,7 +189,6 @@ class LlamaCppEngine(LLMEngine):
                     timeout_seconds,
                 )
 
-            text = output["choices"][0]["text"].strip()
             logger.debug(
                 "LLM gen: in=%d chars, out=%d chars, %dms",
                 len(prompt),

@@ -91,10 +91,13 @@ def run_single(engine, prompt_builder, safety, case: dict, model_name: str, run_
             notes="prompt_build_failed",
         )
 
-    prompt, max_tokens, temperature, stop = built
+    prompt, max_tokens, temperature, stop, system_prompt = built
 
     t0 = time.monotonic()
-    output = engine.generate(prompt, max_tokens=max_tokens, temperature=temperature, stop=stop)
+    output = engine.generate(
+        prompt, max_tokens=max_tokens, temperature=temperature, stop=stop,
+        system_prompt=system_prompt,
+    )
     elapsed_ms = int((time.monotonic() - t0) * 1000)
 
     is_translate = prompt_builder.is_translate_mode(mode)

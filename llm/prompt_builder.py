@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 class ModeConfig:
     name: str
     description: str = ""
-    prompt_template: str = ""
+    system_prompt: str = ""           # Qwen3 chat 接口的 system 消息
+    prompt_template: str = ""          # 用户消息模板（{text} 占位）
     max_tokens: int = 200
     temperature: float = 0.1
     stop: List[str] = field(default_factory=list)
@@ -58,6 +59,7 @@ class PromptBuilder:
                 cfg = ModeConfig(
                     name=data.get("name", path.stem),
                     description=data.get("description", ""),
+                    system_prompt=data.get("system_prompt", ""),
                     prompt_template=data.get("prompt_template", ""),
                     max_tokens=int(data.get("max_tokens", 200)),
                     temperature=float(data.get("temperature", 0.1)),
@@ -75,7 +77,7 @@ class PromptBuilder:
         logger.info("Loaded %d modes from %s", len(self._modes), self._modes_dir)
 
     def build(self, mode_name: str, text: str) -> Optional[tuple]:
-        """返回 (prompt, max_tokens, temperature, stop) 或 None"""
+        """返回 (prompt, max_tokens, temperature, stop, system_prompt) 或 None"""
         cfg = self._modes.get(mode_name)
         if cfg is None:
             logger.warning("Mode not found: %s, fallback to default", mode_name)
@@ -89,7 +91,12 @@ class PromptBuilder:
             logger.error("prompt_template render failed for %s: %s", mode_name, e)
             return None
 
-        return prompt, cfg.max_tokens, cfg.temperature, cfg.stop
+        # system_prompt 自动加 /no_think（关闭 Qwen3 thinking）
+        sys_prompt = cfg.system_prompt
+        if sys_prompt and "/no_think" not in sys_prompt:
+            sys_prompt = "/no_think " + sys_prompt
+
+        return prompt, cfg.max_tokens, cfg.temperature, cfg.stop, sys_prompt or None
 
     def get_mode(self, name: str) -> Optional[ModeConfig]:
         return self._modes.get(name)
