@@ -1,0 +1,18 @@
+{
+  "_comment": "用户自定义词典 - ASR 识别后做近音/同音替换。SenseVoice ONNX 不支持 hotword，只能在后处理纠错。",
+  "_format": {
+    "exact_replace": "精确字符串替换（最高优先级）。键=识别错误的文本，值=正确文本。",
+    "homophone": "同音/近音映射。当识别为 key 时替换为 value，但只在键的前后不是字母数字时（避免误伤）。",
+    "_example_keys_to_uncomment": "把下面 _example_* 改成 exact_replace / homophone 才会生效"
+  },
+  "exact_replace": {
+    "公示号": "公众号",
+    "玉英": "语音",
+    "雨英": "语音",
+    "凯让": "开放",
+    "饭子": "番茄",
+    "查 GP T": "查 GPT",
+    "查 G P T": "查 GPT"
+  },
+  "homophone": {}
+}

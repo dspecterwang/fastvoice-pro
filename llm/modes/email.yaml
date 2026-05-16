@@ -1,0 +1,29 @@
+name: email
+description: 改写为邮件正式语气
+trigger:
+  hotkey: shift+option
+  bundle_ids:
+    - com.apple.mail
+    - com.microsoft.Outlook
+    - com.readdle.smartemail-Mac
+  app_names:
+    - Mail
+    - Outlook
+    - Spark
+prompt_template: |
+  把以下语音输入改写为邮件正式语气：
+  - 保留原意，不增加新内容
+  - 使用书面语
+  - 不要加问候/落款（用户会自己写）
+  - 保留所有数字和英文术语原样
+  - 不要解释，只输出改写后的文字
+
+  输入：{text}
+  改写：
+max_tokens: 250
+temperature: 0.3
+stop:
+  - "\n\n"
+  - "输入："
+  - "解释："
+  - "###"

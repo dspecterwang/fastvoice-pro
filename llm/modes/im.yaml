@@ -1,0 +1,31 @@
+name: im
+description: 即时通讯口语化
+trigger:
+  hotkey: ctrl+option
+  bundle_ids:
+    - com.tencent.xinWeChat
+    - com.bytedance.feishu
+    - com.alibaba.DingTalkMac
+  app_names:
+    - 微信
+    - 飞书
+    - 钉钉
+    - WeChat
+    - Lark
+    - DingTalk
+prompt_template: |
+  把以下语音输入清理为聊天文本：
+  - 删除填充词
+  - 保持口语化（不要太正式）
+  - 短句优先，可拆分
+  - 保留所有数字和英文术语原样
+  - 不解释，直接输出
+
+  输入：{text}
+  输出：
+max_tokens: 150
+temperature: 0.2
+stop:
+  - "\n\n"
+  - "输入："
+  - "###"

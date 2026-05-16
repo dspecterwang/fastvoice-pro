@@ -1,0 +1,56 @@
+{
+  "version": "1.5.8",
+  "hotkeys": {
+    "voice_input": {
+      "key": "left_alt",
+      "mode": "single_press"
+    },
+    "quick_translate": {
+      "key": "right_alt",
+      "mode": "single_press"
+    }
+  },
+  "audio": {
+    "sample_rate": 16000,
+    "channels": 1,
+    "chunk_duration": 29,
+    "vad_threshold": 500,
+    "vad_padding": 300,
+    "silence_frames_threshold": 10,
+    "preprocess": {
+      "enabled": true,
+      "dc_offset_removal": true,
+      "high_pass_80hz": true,
+      "auto_gain": true,
+      "target_rms": 3000,
+      "max_gain": 4.0
+    }
+  },
+  "translation": {
+    "mode": "button",
+    "target_language": "en",
+    "source_language": "zh",
+    "engine": "marianmt"
+  },
+  "cleanup": {
+    "enabled": true,
+    "days": 5
+  },
+  "text_processing": {
+    "use_ai": false,
+    "use_punctuation_model": true,
+    "punctuation_model_path": "external/CT-Transformer-punctuation/cttpunctuator/src/onnx/punc.onnx",
+    "fallback_on_error": true,
+    "punctuation_model": "ct-transformer"
+  },
+  "injection": {
+    "method": "clipboard"
+  },
+  "models": {
+    "asr": null,
+    "translation": null
+  },
+  "asr": {
+    "language": "auto"
+  }
+}

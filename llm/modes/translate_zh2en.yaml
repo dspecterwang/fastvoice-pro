@@ -1,0 +1,19 @@
+name: translate_zh2en
+description: 中文 → 英文翻译
+trigger:
+  hotkey: right_cmd
+prompt_template: |
+  Translate the following Chinese text to natural English.
+  Rules:
+  - Keep numbers and English terms unchanged
+  - Output only the translation, no explanation, no prefix
+
+  Chinese: {text}
+  English:
+max_tokens: 250
+temperature: 0.3
+stop:
+  - "\n\n"
+  - "Chinese:"
+  - "Note:"
+  - "###"

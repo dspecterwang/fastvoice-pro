@@ -1,0 +1,37 @@
+name: code
+description: 编程场景，保留 camelCase / 专业术语
+trigger:
+  hotkey: alt+option
+  bundle_ids:
+    - com.microsoft.VSCode
+    - com.apple.dt.Xcode
+    - com.jetbrains.intellij
+    - com.jetbrains.pycharm
+    - com.jetbrains.WebStorm
+    - com.jetbrains.GoLand
+    - com.todesktop.230313mzl4w4u92  # Cursor
+  app_names:
+    - Visual Studio Code
+    - Cursor
+    - Xcode
+    - IntelliJ IDEA
+    - PyCharm
+    - WebStorm
+    - GoLand
+    - Sublime Text
+prompt_template: |
+  对以下语音识别文本做清理（针对编程场景）：
+  1. 保留所有英文单词原样（如 React、useState、API、camelCase）
+  2. 保留所有数字与符号
+  3. 删除中文填充词和重复
+  4. 加合适标点
+  5. 不解释，直接输出
+
+  输入：{text}
+  输出：
+max_tokens: 200
+temperature: 0.1
+stop:
+  - "\n\n"
+  - "输入："
+  - "###"

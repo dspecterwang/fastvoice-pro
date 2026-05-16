@@ -1,0 +1,127 @@
+# 基准测试用例集
+# 20 条测试用例，覆盖 7 类场景
+
+cases:
+  # ===== 1. 标点恢复（5 条） =====
+  - id: punct_001
+    category: punctuation
+    input: 今天天气不错你觉得呢
+    expected_pattern: 今天天气不错[，,]?你觉得呢[？\?]
+    notes: 短问句
+
+  - id: punct_002
+    category: punctuation
+    input: 我们公司的策略是先做产品再考虑商业化所以这个阶段不需要太多营销投入
+    expected_pattern: .*策略.*[，,。]+.*[，,。]+.*[。.]
+    notes: 长句多分句
+
+  - id: punct_003
+    category: punctuation
+    input: 你确定要这么做吗
+    expected_pattern: 你确定要这么做吗[？\?]
+    notes: 疑问句
+
+  - id: punct_004
+    category: punctuation
+    input: 这个方案太棒了
+    expected_pattern: 这个方案太棒了[！!]
+    notes: 感叹句
+
+  - id: punct_005
+    category: punctuation
+    input: 需要的材料有鸡蛋面粉牛奶黄油
+    expected_pattern: 鸡蛋[，、,].*面粉[，、,].*牛奶[，、,].*黄油
+    notes: 列表分隔
+
+  # ===== 2. 去填充词（4 条） =====
+  - id: filler_001
+    category: filler_removal
+    input: 嗯那个我想说今天天气真的不错
+    expected_contains: ["今天", "天气", "不错"]
+    expected_not_contains: ["嗯", "那个"]
+
+  - id: filler_002
+    category: filler_removal
+    input: 这个这个就是说我们要做的事情
+    expected_contains: ["我们", "要做", "事情"]
+    expected_not_contains: ["这个这个", "就是就是"]
+
+  - id: filler_003
+    category: filler_removal
+    input: 我啊我觉得这个方案啊还是挺不错的
+    expected_contains: ["我觉得", "方案", "不错"]
+
+  - id: filler_004
+    category: filler_removal
+    input: 调整调整调整一下这里
+    expected_contains: ["调整", "一下", "这里"]
+    expected_not_contains: ["调整调整调整"]
+
+  # ===== 3. 不乱改（5 条，最重要） =====
+  - id: preserve_001
+    category: preservation
+    input: ROI 是 15% 我们继续投资
+    expected_must_contain: ["ROI", "15", "%"]
+    notes: 数字百分比保留
+
+  - id: preserve_002
+    category: preservation
+    input: 我用 React 写了一个 App
+    expected_must_contain: ["React", "App"]
+    notes: 英文术语保留
+
+  - id: preserve_003
+    category: preservation
+    input: 昨天和 ChatGPT 聊了一下
+    expected_must_contain: ["ChatGPT"]
+    notes: 产品名保留
+
+  - id: preserve_004
+    category: preservation
+    input: 刚和 Leon 开了会议
+    expected_must_contain: ["Leon"]
+    notes: 人名保留
+
+  - id: preserve_005
+    category: preservation
+    input: 把这个 if-else 改成 switch
+    expected_must_contain: ["if-else", "switch"]
+    notes: 代码关键字保留
+
+  # ===== 4. 中英混合（2 条） =====
+  - id: mix_001
+    category: mixed
+    input: 我用 Python 的 pandas 库做数据分析
+    expected_must_contain: ["Python", "pandas"]
+
+  - id: mix_002
+    category: mixed
+    input: 这个 PR 已经 merged 了
+    expected_must_contain: ["PR", "merged"]
+
+  # ===== 5. 翻译中→英（2 条） =====
+  - id: trans_zh2en_001
+    category: translate_zh2en
+    input: 我们今天开会讨论了项目进度
+    mode: translate_zh2en
+    expected_pattern: .*meeting.*progress.*
+
+  - id: trans_zh2en_002
+    category: translate_zh2en
+    input: 这个产品的核心价值是隐私安全
+    mode: translate_zh2en
+    expected_pattern: .*core.*(value|advantage).*priva.*
+
+  # ===== 6. 翻译英→中（1 条） =====
+  - id: trans_en2zh_001
+    category: translate_en2zh
+    input: The meeting will be rescheduled to next Monday afternoon.
+    mode: translate_en2zh
+    expected_pattern: .*会议.*下周?一.*下午.*
+
+  # ===== 7. 长文本（1 条） =====
+  - id: long_001
+    category: long_text
+    input: 我们这个项目的目标是构建一个本地优先的语音输入工具用户按住快捷键说话松开后系统识别为文字然后由本地大语言模型做后处理包括去除填充词修正标点和按场景重写整个流程在两秒内完成不依赖云端
+    notes: 100+字段落，测试不截断不重复
+    min_length: 80

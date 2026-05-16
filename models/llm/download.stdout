@@ -1,0 +1,8 @@
+[DOWNLOAD] https://hf-mirror.com/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf -> Qwen_Qwen2.5-0.5B-Instruct-GGUF_qwen2.5-0.5b-instruct-q4_k_m.gguf
+[DOWNLOAD] https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf -> Qwen_Qwen2.5-1.5B-Instruct-GGUF_qwen2.5-1.5b-instruct-q4_k_m.gguf
+[DOWNLOAD] https://hf-mirror.com/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf -> Qwen_Qwen2.5-3B-Instruct-GGUF_qwen2.5-3b-instruct-q4_k_m.gguf
+[DOWNLOAD] https://hf-mirror.com/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf -> Qwen_Qwen3-1.7B-GGUF_Qwen3-1.7B-Q4_K_M.gguf
+-rw-r--r--  1 wangchengliang  staff   525M  5月 16 16:17 Qwen_Qwen2.5-0.5B-Instruct-GGUF_qwen2.5-0.5b-instruct-q4_k_m.gguf
+-rw-r--r--  1 wangchengliang  staff   1.1G  5月 16 16:17 Qwen_Qwen2.5-1.5B-Instruct-GGUF_qwen2.5-1.5b-instruct-q4_k_m.gguf
+-rw-r--r--  1 wangchengliang  staff   1.7G  5月 16 16:17 Qwen_Qwen2.5-3B-Instruct-GGUF_qwen2.5-3b-instruct-q4_k_m.gguf
+-rw-r--r--  1 wangchengliang  staff   272M  5月 16 16:17 Qwen_Qwen3-1.7B-GGUF_Qwen3-1.7B-Q8_0.gguf
