@@ -158,7 +158,20 @@ python -m benchmark.run_benchmark --models all --runs 5 --output benchmark/repor
 
 这些是 prompt 调优问题，不是模型能力问题。
 
-### 7.4 决策结论
+### 7.4 v2.0.1 实测翻译一步到位（2026-05-16 23:53）
+
+| 用例 | 输入 | 输出 | 5 次均 | 通过率 |
+|------|------|------|--------|--------|
+| zh→en #1 | 我们今天开会讨论了项目进度 | We discussed the project progress today. | 255ms | 100% |
+| zh→en #2 | 这个产品的核心价值是隐私安全 | The core value of this product is privacy and security. | 294ms | 100% |
+| en→zh | The meeting will be rescheduled to next Monday afternoon. | 会议将改期到下周三下午。⚠️ | 276ms | 100% |
+
+**结论**：
+- ✅ 翻译走 LLM 一步到位完全可用，275ms 平均，100% safety 通过
+- ⚠️ en→zh 偶发语义错误（Monday → 下周三），1.7B 小模型限制，safety 不能 catch
+- v2.0.1 已上线翻译 Mode 替代 MarianMT；语义错误问题留给 v2.0.2 prompt 调优
+
+### 7.5 决策结论
 
 **Qwen3-1.7B-Q8_0 作为 v2.0 默认 LLM 完全可用**：
 - 100% 不乱改用户输入（最关键指标）
