@@ -15,7 +15,6 @@ from .llm_worker import LLMWorker
 from .model_manager import ModelManager
 from .prompt_builder import PromptBuilder
 from .safety import SafetyChecker
-from .fallback import FallbackProcessor
 
 __all__ = [
     "LLMEngine",
@@ -24,5 +23,4 @@ __all__ = [
     "ModelManager",
     "PromptBuilder",
     "SafetyChecker",
-    "FallbackProcessor",
 ]
