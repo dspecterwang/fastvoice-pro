@@ -6,9 +6,9 @@ import sys
 from pathlib import Path
 
 # ==================== 项目信息 ====================
-APP_NAME = "快人快语"
-APP_NAME_EN = "FastVoice"
-VERSION = "1.5.8"
+APP_NAME = "快人快语 Pro"
+APP_NAME_EN = "FastVoicePro"
+VERSION = "2.0.0-dev"
 
 # ==================== 路径配置 ====================
 # 项目根目录
