@@ -370,6 +370,45 @@ class TextInjector:
         else:
             logger.warning(f"无效的注入方式: {method}，有效值: {valid_methods}")
 
+    def inject_for_session(self, session, text: str) -> bool:
+        """
+        Layer 4 (bugfix-mic-stuck-2026-05-19): 幂等闸入口
+
+        必须通过 session 状态机 + 幂等 flag 双重检查后才进入真注入。
+        若 session 状态非 ASR_DONE 或已注入过，直接返回 False，不会调用底层注入。
+
+        Args:
+            session: core.session.Session 实例
+            text: 要注入的文字
+
+        Returns:
+            True = 注入成功并转 INJECTED；False = 闸拒绝或注入失败
+        """
+        if session is None:
+            logger.warning("⚠️ [inject_for_session] session=None，拒绝注入")
+            return False
+
+        # 闸：状态 + 幂等
+        if not session.try_mark_injected():
+            return False
+
+        # 真注入
+        try:
+            ok = self.inject(text)
+        except Exception as e:
+            logger.error(f"❌ [inject_for_session {session.id}] 注入异常: {e}")
+            ok = False
+
+        if ok:
+            from core.session import SessionState
+            session.transition(SessionState.INJECTED)
+        else:
+            from core.session import SessionState
+            # 注入失败但 flag 已置 True，避免上游重试。直接转 ABORTED
+            session.transition(SessionState.ABORTED, reason="inject_failed")
+
+        return ok
+
     def get_method(self) -> str:
         """获取当前注入方式"""
         return self.method

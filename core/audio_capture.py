@@ -111,6 +111,15 @@ class AudioCapture:
         self._callback_disabled = False  # 禁用回调标志（用于停止录音后）
         self._close_thread = None  # 后台关闭音频流的线程
 
+        # Layer 3 (bugfix-mic-stuck-2026-05-19): 全0数据 abort 信号
+        self._abort_signal = threading.Event()  # 主线程 poll，由 callback set
+        self._abort_reason: str = ""
+        self._zero_data_start_ts: Optional[float] = None
+        self._on_abort_callback: Optional[Callable[[str], None]] = None  # 主程序注册
+        # Pro v2.0.1: callback 内维护"是否收到过非零音频"flag
+        # （_voice_detected 由 is_voice() 设置但全项目无人调用，不能依赖）
+        self._received_nonzero_audio: bool = False
+
         # v1.5.7: 主线程超时后通知后台线程"我已放弃，你成功也要把流关掉"，
         # 避免后台线程晚到的成功流变成孤儿（麦克风一直亮着）。
         self._creation_abandoned = False
@@ -308,6 +317,17 @@ class AudioCapture:
             logger.warning("录音已在进行中")
             return True
 
+        # Layer 1 (bugfix-mic-stuck-2026-05-19): 等上次 close 线程结束（最多 2 秒）
+        # 避免新流创建时旧 close 仍在 PortAudio C 层阻塞
+        prev_close = getattr(self, '_close_thread', None)
+        if prev_close is not None and prev_close.is_alive():
+            logger.debug("⏳ [Layer 1] 等待上次 close 线程结束...")
+            prev_close.join(timeout=2.0)
+            if prev_close.is_alive():
+                logger.warning("⚠️ [Layer 1] 上次 close 2s 未结束，依赖 Layer 2 watchdog")
+            else:
+                logger.debug("✅ [Layer 1] 上次 close 已结束")
+
         # v1.5.8: 方案3 - 旧流清理改后台执行，避免主线程同步阻塞。
         # 之前是直接在锁内同步 stop()/close()，PortAudio 阻塞会拖死整个录音入口。
         # 现在：先把 self._stream 引用搬到本地、立即置 None，禁用回调，
@@ -366,6 +386,11 @@ class AudioCapture:
             self._recording_start_time = time.time()
             self._is_recording = True
             self._callback_disabled = False  # v1.5.2: 重置回调禁用标志
+            # Layer 3: 重置 abort 信号
+            self._abort_signal.clear()
+            self._abort_reason = ""
+            self._zero_data_start_ts = None
+            self._received_nonzero_audio = False  # Pro v2.0.1
 
             # 启动超时保护线程
             self._start_timeout_monitor()
@@ -644,12 +669,42 @@ class AudioCapture:
 
         即使这些操作阻塞或失败，也不影响主流程的执行。
         """
+        # Layer 1 (bugfix-mic-stuck-2026-05-19): 立即置 None，下次 start 不再误判 stale
         stream_to_close = None
         with self._stream_lock:
             stream_to_close = self._stream
+            self._stream = None
 
         if stream_to_close is None:
             return
+
+        # Layer 2 (bugfix-mic-stuck-2026-05-19): 3s watchdog，超时强制 PortAudio reinit
+        close_done = threading.Event()
+
+        def force_reinit_portaudio():
+            if close_done.is_set():
+                return
+            logger.error("🚨 [Layer 2 watchdog] close 超过 3s，强制 PortAudio reinit")
+            try:
+                sd._terminate()
+                sd._initialize()
+                logger.info("✅ [Layer 2] PortAudio 已重置")
+                try:
+                    from core import notifier
+                    notifier.notify("FastVoice Pro", "麦克风已自动恢复，可以重新录音")
+                except Exception:
+                    pass
+            except Exception as e:
+                logger.error(f"❌ [Layer 2] PortAudio reinit 失败: {e}")
+                try:
+                    from core import notifier
+                    notifier.notify("FastVoice Pro", "⚠️ 麦克风异常，建议重启应用")
+                except Exception:
+                    pass
+
+        watchdog = threading.Timer(3.0, force_reinit_portaudio)
+        watchdog.daemon = True
+        watchdog.start()
 
         def close_in_background():
             """后台线程：关闭音频流"""
@@ -671,9 +726,11 @@ class AudioCapture:
             except Exception as e:
                 logger.error(f"❌ [关闭线程-{thread_id}] 关闭音频流失败: {e}")
             finally:
-                with self._stream_lock:
-                    self._stream = None
-                logger.debug(f"🔄 [关闭线程-{thread_id}] 已设置 self._stream = None")
+                # Layer 2: 标记 close 已完成，watchdog 不再触发
+                close_done.set()
+                watchdog.cancel()
+            # Layer 1: self._stream 已在 _close_stream_in_background 同步置 None
+            # 这里不能再置 None，避免误清新流（next start_recording 后 self._stream 是新流）
 
         # 启动后台关闭线程
         self._close_thread = threading.Thread(
@@ -714,25 +771,29 @@ class AudioCapture:
             # 转换为 bytes
             audio_bytes = indata.tobytes()
             
-            # v1.6.1: 全0数据检测 (权限问题的典型特征)
-            # 如果连续收到全0数据，说明麦克风权限可能被拒绝，或者设备有问题
-            # 只有在从未检测到声音时才检查，避免误报
-            if not self._voice_detected:
-                is_silence = not any(np.frombuffer(indata, dtype=np.int16))
-                if is_silence:
-                    if not hasattr(self, '_zero_frame_count'):
-                        self._zero_frame_count = 0
-                    self._zero_frame_count += 1
-                    
-                    # 连续 2 秒 (约 66 帧) 全 0
-                    if self._zero_frame_count > 66:
-                        if not hasattr(self, '_permission_warning_logged'):
-                            logger.error("⚠️ [严重] 检测到持续的静音输入 (全0数据)！")
-                            logger.error("💡 可能原因：macOS 麦克风权限被拒绝")
-                            logger.error("👉 请前往 '系统设置 > 隐私与安全性 > 麦克风' 检查授权")
-                            self._permission_warning_logged = True
-                else:
-                    self._zero_frame_count = 0
+            # Layer 3 (bugfix-mic-stuck-2026-05-19) Pro v2.0.1
+            # 仅"开头 3s 内全 0 且从未收到过任何非零样本"才 abort
+            # 修复 Pro v2.0.0 误伤：v2.0.0 用户按住键中途 1s 静音也会被 abort
+            # 真实失败场景（权限拒/硬件未连/麦克风没开）= 一开始就全0 且永远不出非零数据
+            # 用户暂停 / 安静环境 = 已经收过非零样本，永久跳过 abort 检查
+            if np.any(indata):
+                self._received_nonzero_audio = True
+                self._zero_data_start_ts = None
+            elif not self._received_nonzero_audio:
+                # 从未收到过任何非零数据 → 真失败的早期信号
+                if self._zero_data_start_ts is None:
+                    self._zero_data_start_ts = current_time
+                elif (current_time - self._zero_data_start_ts) > 3.0 and not self._abort_signal.is_set():
+                    logger.error(
+                        "🚨 [Layer 3] 起始 3s 全0 且从未收到非零样本，主动 abort（reason=all_zero_no_audio_ever）"
+                    )
+                    self._abort_reason = "all_zero_no_audio_ever"
+                    self._abort_signal.set()
+                    if self._on_abort_callback:
+                        try:
+                            self._on_abort_callback(self._abort_reason)
+                        except Exception as e:
+                            logger.error(f"❌ [Layer 3] abort callback 异常: {e}")
 
             # 添加到队列（用于音量检测等）
             self._audio_queue.put(audio_bytes)
@@ -883,6 +944,18 @@ class AudioCapture:
     def is_recording(self) -> bool:
         """是否正在录音"""
         return self._is_recording
+
+    # Layer 3 (bugfix-mic-stuck-2026-05-19) 公开 API
+    def is_aborted(self) -> bool:
+        """录音是否被 Layer 3 主动 abort"""
+        return self._abort_signal.is_set()
+
+    def get_abort_reason(self) -> str:
+        return self._abort_reason
+
+    def set_abort_callback(self, callback: Optional[Callable[[str], None]]) -> None:
+        """注册 abort 回调，让主程序立即响应（不必 poll is_aborted）"""
+        self._on_abort_callback = callback
 
     def get_audio_level(self) -> float:
         """

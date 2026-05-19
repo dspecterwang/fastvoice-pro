@@ -49,6 +49,8 @@ from core.asr_worker import ASRWorker
 from core.hotkey_manager import HotkeyAction, HotkeyManager
 from core.memory_manager import get_memory_manager
 from core.text_injector import get_text_injector
+from core.session import Session, SessionState, new_session
+from core import notifier
 from llm.llm_engine import LlamaCppEngine
 from llm.prompt_builder import PromptBuilder
 from llm.safety import SafetyChecker
@@ -129,6 +131,8 @@ class FastVoiceProApp(QObject):
     _asr_error_signal = pyqtSignal()
     _llm_done_signal = pyqtSignal(int, str, str)     # session_id, ascii_text, optimized
     _llm_failed_signal = pyqtSignal(int, str, str)   # session_id, raw_text, reason
+    # Layer 3 (bugfix-mic-stuck-2026-05-19): callback 线程 abort → 主线程
+    _audio_abort_signal = pyqtSignal(int, str)       # session_id, reason
 
     def __init__(self):
         super().__init__()
@@ -147,6 +151,7 @@ class FastVoiceProApp(QObject):
         self._asr_error_signal.connect(self._return_to_idle)
         self._llm_done_signal.connect(self._on_llm_done_main)
         self._llm_failed_signal.connect(self._on_llm_failed_main)
+        self._audio_abort_signal.connect(self._on_audio_abort_main)
 
         # 状态机
         self._state = AppState.IDLE
@@ -176,6 +181,9 @@ class FastVoiceProApp(QObject):
         # 端到端 trace
         self._trace = {"press": None, "asr_in": None, "asr_done": None, "inject_done": None}
         self._last_recognized_text = ""
+
+        # bugfix-mic-stuck-2026-05-19: 当前 session 对象（与 _session_id 一一对应）
+        self._current_session: Optional[Session] = None
 
         self.settings_window = None
 
@@ -219,6 +227,16 @@ class FastVoiceProApp(QObject):
             logger.error("ASRWorker 启动失败")
             return False
         self.asr_worker.warmup()
+
+        # bugfix-mic-stuck-2026-05-19: 预热音频流
+        # 之前 AudioCapture.warmup() 方法存在但没人调，首次按键时 PortAudio 冷启动
+        # 100-300ms，导致用户开头说话前段被吞掉。这里启动时跑一次空流让设备唤醒。
+        try:
+            warmup_capture = AudioCapture()
+            ok = warmup_capture.warmup()
+            logger.info(f"🔥 AudioCapture warmup: {'OK' if ok else 'FAIL（不阻塞启动）'}")
+        except Exception as e:
+            logger.warning(f"AudioCapture warmup 异常（不阻塞启动）: {e}")
 
         # 2. 注册快捷键回调
         self.hotkey_manager.register_callback(HotkeyAction.VOICE_INPUT_PRESS, self._on_voice_press)
@@ -334,17 +352,32 @@ class FastVoiceProApp(QObject):
         self._session_id += 1
         self._trace = {"press": time.perf_counter(), "asr_in": None, "asr_done": None, "inject_done": None}
 
+        # bugfix-mic-stuck-2026-05-19: 新建 Session 对象
+        self._current_session = new_session()
+        self._current_session.transition(SessionState.RECORDING)
+        sid = self._session_id  # capture for closure
+
         try:
             self.asr_worker.start_session()
             self.audio_capture = AudioCapture()
+            # Layer 3: 注册 abort callback（callback 线程触发 → emit signal 到主线程）
+            self.audio_capture.set_abort_callback(
+                lambda reason, _sid=sid: self._audio_abort_signal.emit(_sid, reason)
+            )
             ok = self.audio_capture.start_recording()
             if not ok:
                 logger.error("start_recording 失败")
+                if self._current_session:
+                    self._current_session.transition(SessionState.ABORTED, reason="start_failed")
+                notifier.notify("FastVoice Pro", "麦克风启动失败，请重试")
                 self._force_idle()
                 return
-            logger.info(f"🎙 录音开始 (translate={translate}, session={self._session_id})")
+            logger.info(f"🎙 录音开始 (translate={translate}, session={sid})")
         except Exception as e:
             logger.error(f"开始录音异常: {e}", exc_info=True)
+            if self._current_session:
+                self._current_session.transition(SessionState.ABORTED, reason=f"exception:{type(e).__name__}")
+            notifier.notify("FastVoice Pro", "录音异常，请重试")
             self._force_idle()
 
     def _handle_release(self, translate: bool):
@@ -360,12 +393,19 @@ class FastVoiceProApp(QObject):
         if not self._transition_state(AppState.FINALIZING):
             return
 
+        # bugfix-mic-stuck-2026-05-19: Session 转 FINALIZING
+        if self._current_session:
+            self._current_session.transition(SessionState.FINALIZING)
+
         try:
             audio_data = self.audio_capture.stop_recording() if self.audio_capture else None
             self.audio_capture = None
 
             if not audio_data:
                 logger.info("无音频数据，回到 IDLE")
+                if self._current_session:
+                    self._current_session.transition(SessionState.ABORTED, reason="empty_audio")
+                notifier.notify("FastVoice Pro", "未采到音频，请重试")
                 self._force_idle()
                 return
 
@@ -374,6 +414,9 @@ class FastVoiceProApp(QObject):
             self.asr_worker.process_audio(audio_data)
         except Exception as e:
             logger.error(f"finalize_recording 异常: {e}", exc_info=True)
+            if self._current_session:
+                self._current_session.transition(SessionState.ABORTED, reason=f"exception:{type(e).__name__}")
+            notifier.notify("FastVoice Pro", "录音结束异常，请重试")
             self._force_idle()
 
     # ----- ASR 回调（worker 线程）-----
@@ -408,6 +451,11 @@ class FastVoiceProApp(QObject):
 
         logger.info(f"📥 ASR 结果: '{text}' (translate={self._current_translate})")
         self._last_recognized_text = text
+
+        # bugfix-mic-stuck-2026-05-19: Session 转 ASR_DONE
+        if self._current_session:
+            self._current_session.text = text
+            self._current_session.transition(SessionState.ASR_DONE)
 
         # 选 Mode
         if self._current_translate:
@@ -507,13 +555,36 @@ class FastVoiceProApp(QObject):
         self._inject_and_idle(raw_text)
 
     def _inject_and_idle(self, text: str):
+        # bugfix-mic-stuck-2026-05-19: 走 Session 幂等闸
         try:
-            self.text_injector.inject(text)
-            if self._trace.get("press") is not None:
+            ok = self.text_injector.inject_for_session(self._current_session, text)
+            if not ok:
+                logger.warning("⚠ inject_for_session 闸拒绝，不重复注入")
+            elif self._trace.get("press") is not None:
                 self._trace["inject_done"] = time.perf_counter()
                 self._log_trace()
         except Exception as e:
             logger.error(f"inject 失败: {e}")
+            if self._current_session:
+                self._current_session.transition(SessionState.ABORTED, reason="inject_exception")
+        self._force_idle()
+
+    def _on_audio_abort_main(self, session_id: int, reason: str):
+        """Layer 3: callback 线程 abort signal 到主线程"""
+        if session_id != self._session_id:
+            logger.debug(f"stale abort signal session={session_id}")
+            return
+        logger.error(f"🚨 [main] 收到 audio abort: reason={reason}")
+        if self._current_session:
+            self._current_session.transition(SessionState.ABORTED, reason=reason)
+        notifier.notify("FastVoice Pro", "麦克风未采到声音，请重试")
+        # 立即回 IDLE，不等 ASR / LLM
+        try:
+            if self.audio_capture:
+                self.audio_capture.stop_recording()
+                self.audio_capture = None
+        except Exception as e:
+            logger.error(f"abort 路径 stop 异常: {e}")
         self._force_idle()
 
     def _log_trace(self):
