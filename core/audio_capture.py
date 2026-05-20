@@ -585,6 +585,20 @@ class AudioCapture:
                     logger.debug(f"录音时长 {elapsed:.3f}s 太短，等待 {wait_time:.3f}s")
                     time.sleep(wait_time)
 
+            # Pro v2.0.3: tail grace — 让 PortAudio in-flight 帧 drain 完再禁 callback
+            # 之前 stop_recording 立刻禁 callback + 拷 buffer，硬件 buffer 里还没送达的
+            # 最后 ~200ms 音频会被丢弃，导致中文尾部缺 1-2 个字。
+            # 策略：自适应等待，callback 静默 ≥ 60ms 即认为 drain 完，上限 300ms 兜底
+            tail_deadline = time.time() + 0.30
+            tail_wait_start = time.time()
+            while time.time() < tail_deadline:
+                last_cb = self._last_callback_time
+                if last_cb and (time.time() - last_cb) >= 0.06:
+                    break
+                time.sleep(0.01)
+            tail_waited_ms = (time.time() - tail_wait_start) * 1000
+            logger.debug(f"[tail-grace] 等待 {tail_waited_ms:.1f}ms 让 PortAudio drain")
+
             # v1.5.2: 方案2 - 先复制音频数据（防止后续操作失败）
             audio_buffer = self._audio_buffer.copy() if self._audio_buffer else []
 

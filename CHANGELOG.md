@@ -1,5 +1,16 @@
 # Changelog
 
+## [Pro v2.0.3] - 2026-05-20
+
+### 修复
+- **尾音丢失（中文最后 1-2 字缺失）**：`core/audio_capture.py::stop_recording`
+  - 根因：松开按键瞬间立刻禁用 callback + 拷贝 buffer，PortAudio 硬件 buffer 内
+    in-flight 的最后 ~200ms 音频还没经 callback 送达就被丢弃
+  - 证据：日志显示 5 次连续录音"音频时长比按键时长短 140-240ms"
+  - 修复：禁 callback 前加 tail-grace 自适应等待 — callback 静默 ≥60ms 即跳出，
+    上限 300ms 兜底；多数场景实际等待 60-80ms，用户感知接近 0
+  - 自测：3 场景（callback 已停 / 持续活跃 / 刚停）全部通过
+
 ## [Unreleased] - v2.0.0-dev
 
 ### 项目启动
