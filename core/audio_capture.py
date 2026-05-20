@@ -585,19 +585,29 @@ class AudioCapture:
                     logger.debug(f"录音时长 {elapsed:.3f}s 太短，等待 {wait_time:.3f}s")
                     time.sleep(wait_time)
 
-            # Pro v2.0.3: tail grace — 让 PortAudio in-flight 帧 drain 完再禁 callback
-            # 之前 stop_recording 立刻禁 callback + 拷 buffer，硬件 buffer 里还没送达的
-            # 最后 ~200ms 音频会被丢弃，导致中文尾部缺 1-2 个字。
-            # 策略：自适应等待，callback 静默 ≥ 60ms 即认为 drain 完，上限 300ms 兜底
-            tail_deadline = time.time() + 0.30
-            tail_wait_start = time.time()
-            while time.time() < tail_deadline:
-                last_cb = self._last_callback_time
-                if last_cb and (time.time() - last_cb) >= 0.06:
-                    break
-                time.sleep(0.01)
-            tail_waited_ms = (time.time() - tail_wait_start) * 1000
-            logger.debug(f"[tail-grace] 等待 {tail_waited_ms:.1f}ms 让 PortAudio drain")
+            # Pro v2.0.4: tail-grace v2 — 等 buffer 累积时长追上按键时长
+            # v2.0.3 用"callback 静默 ≥60ms"判断 drain，但 stream.stop() 还没调用前
+            # callback 持续触发，条件永远不满足 → 每次跑满 300ms。
+            # 改为直接比较 buffer 时长 vs 按键时长：target 是 elapsed，buf 追上即停。
+            # 失败场景（callback 从未触发）立即跳过，不拖延。
+            if self._recording_start_time and self._callback_count > 0:
+                target_seconds = time.time() - self._recording_start_time
+                tail_deadline = time.time() + 0.30
+                tail_wait_start = time.time()
+                bytes_per_sec = self.sample_rate * 2  # int16 单声道
+                while time.time() < tail_deadline:
+                    buf_bytes = sum(len(b) for b in self._audio_buffer)
+                    buf_seconds = buf_bytes / bytes_per_sec
+                    # 50ms tolerance：buffer 追上按键时长 - 50ms 即认为 drain 充分
+                    if buf_seconds >= target_seconds - 0.05:
+                        break
+                    time.sleep(0.01)
+                final_buf_sec = sum(len(b) for b in self._audio_buffer) / bytes_per_sec
+                waited_ms = (time.time() - tail_wait_start) * 1000
+                logger.debug(
+                    f"[tail-grace] 等 {waited_ms:.0f}ms "
+                    f"(target={target_seconds:.2f}s, buf={final_buf_sec:.2f}s)"
+                )
 
             # v1.5.2: 方案2 - 先复制音频数据（防止后续操作失败）
             audio_buffer = self._audio_buffer.copy() if self._audio_buffer else []
@@ -652,9 +662,14 @@ class AudioCapture:
             logger.debug("开始转换音频为 WAV 格式")
             wav_data = self._convert_to_wav(audio_buffer)
 
-            # 计算音频时长
-            audio_duration = len(audio_buffer) * self.VAD_FRAME_DURATION_MS / 1000
-            logger.info(f"录音完成: 时长 {recording_duration:.2f}s, 音频 {audio_duration:.2f}s, {len(audio_buffer)} 帧")
+            # 计算音频时长（Pro v2.0.4 修正：之前误用 VAD_FRAME_DURATION_MS，
+            # 但 buffer 里 chunk 不是 30ms VAD 帧，导致日志显示音频时长虚高 ~30 倍）
+            total_audio_bytes = sum(len(b) for b in audio_buffer)
+            audio_duration = total_audio_bytes / (self.sample_rate * 2)  # int16
+            logger.info(
+                f"录音完成: 时长 {recording_duration:.2f}s, 音频 {audio_duration:.2f}s, "
+                f"{len(audio_buffer)} chunks, {total_audio_bytes} bytes"
+            )
 
             # v1.5.2: 方案2 - 后台关闭音频流（不阻塞返回）
             self._close_stream_in_background()

@@ -1,5 +1,18 @@
 # Changelog
 
+## [Pro v2.0.4] - 2026-05-20
+
+### 修复
+- **tail-grace 算法优化**：`core/audio_capture.py::stop_recording`
+  - v2.0.3 原方案"等 callback 静默 ≥60ms"在 stream.stop() 还没调时
+    callback 持续触发，条件永远不满足，每次跑满 300ms 兜底拖慢响应
+  - 改为直接对比 buffer 累积时长 vs 按键时长：buffer 追上即停（50ms tolerance）
+  - 失败路径（callback 从未触发）立即跳过，不再浪费 300ms
+  - 单测 4 场景：buffer 已追上 / 滞后 200ms / callback 0 次 / 永远追不上
+- **audio_duration 日志计算错误**：之前用 `len(audio_buffer) * VAD_FRAME_DURATION_MS / 1000`
+  误把 chunk 当 VAD 30ms 帧，日志显示音频时长虚高 ~30 倍（5.34s → 显示 170s）
+  - 改为 `total_bytes / (sample_rate * 2)`，按 int16 真实计算
+
 ## [Pro v2.0.3] - 2026-05-20
 
 ### 修复
@@ -7,9 +20,7 @@
   - 根因：松开按键瞬间立刻禁用 callback + 拷贝 buffer，PortAudio 硬件 buffer 内
     in-flight 的最后 ~200ms 音频还没经 callback 送达就被丢弃
   - 证据：日志显示 5 次连续录音"音频时长比按键时长短 140-240ms"
-  - 修复：禁 callback 前加 tail-grace 自适应等待 — callback 静默 ≥60ms 即跳出，
-    上限 300ms 兜底；多数场景实际等待 60-80ms，用户感知接近 0
-  - 自测：3 场景（callback 已停 / 持续活跃 / 刚停）全部通过
+  - 修复：禁 callback 前加 tail-grace 自适应等待（v2.0.4 进一步优化）
 
 ## [Unreleased] - v2.0.0-dev
 
