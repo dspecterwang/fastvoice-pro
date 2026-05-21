@@ -23,6 +23,82 @@ logger = logging.getLogger(__name__)
 # 打包环境使用用户目录（可写），开发环境使用项目目录
 _RECORDING_DIR = get_user_audio_dir() if is_frozen() else AUDIO_DIR
 
+# Pro v2.0.5: PortAudio 模块级健康状态。
+# 之前 _close_thread / _is_warmed 都挂在实例上，main.py 每次按键 new AudioCapture() →
+# Layer 1 的 close-join 形同虚设；reinit 失败也无处记录。改成模块级单点。
+_PA_LOCK = threading.Lock()
+_PA_UNHEALTHY: bool = False               # True = PortAudio 已知卡死，禁止再开 stream
+_PA_UNHEALTHY_REASON: str = ""
+_PA_LAST_CLOSE_THREAD: Optional[threading.Thread] = None  # 最近一次 close 线程，跨实例可见
+_PA_REINIT_IN_PROGRESS: bool = False      # 防止并发 reinit
+
+
+def _mark_portaudio_unhealthy(reason: str) -> None:
+    """标记 PortAudio 已知卡死。下次 start_recording 立即 fail-fast。"""
+    global _PA_UNHEALTHY, _PA_UNHEALTHY_REASON
+    with _PA_LOCK:
+        _PA_UNHEALTHY = True
+        _PA_UNHEALTHY_REASON = reason
+    logger.error(f"🚨 [PA-Health] PortAudio 标记为 unhealthy: {reason}")
+
+
+def _mark_portaudio_healthy() -> None:
+    """reinit 成功后清除 unhealthy 标记。"""
+    global _PA_UNHEALTHY, _PA_UNHEALTHY_REASON
+    with _PA_LOCK:
+        _PA_UNHEALTHY = False
+        _PA_UNHEALTHY_REASON = ""
+    logger.info("✅ [PA-Health] PortAudio 标记为 healthy")
+
+
+def _is_portaudio_unhealthy() -> tuple[bool, str]:
+    with _PA_LOCK:
+        return _PA_UNHEALTHY, _PA_UNHEALTHY_REASON
+
+
+def _try_reinit_portaudio_with_timeout(timeout: float = 5.0) -> bool:
+    """
+    在独立线程里跑 sd._terminate() + sd._initialize()，主调用方等 timeout 秒。
+    超时不会救活 reinit 线程（C 层锁卡住没招），但至少调用方不会跟着一起卡死。
+    成功返回 True 并清 unhealthy；失败/超时返回 False 并保持 unhealthy。
+    """
+    global _PA_REINIT_IN_PROGRESS
+    with _PA_LOCK:
+        if _PA_REINIT_IN_PROGRESS:
+            logger.warning("⚠️ [PA-Reinit] 已有 reinit 在进行中，跳过")
+            return False
+        _PA_REINIT_IN_PROGRESS = True
+
+    done = threading.Event()
+    result = {"ok": False, "err": None}
+
+    def _do_reinit():
+        try:
+            sd._terminate()
+            sd._initialize()
+            result["ok"] = True
+        except Exception as e:
+            result["err"] = e
+        finally:
+            done.set()
+
+    t = threading.Thread(target=_do_reinit, name="PortAudioReinit", daemon=True)
+    t.start()
+    finished = done.wait(timeout=timeout)
+
+    with _PA_LOCK:
+        _PA_REINIT_IN_PROGRESS = False
+
+    if not finished:
+        logger.error(f"❌ [PA-Reinit] sd._terminate/_initialize 超过 {timeout}s 未返回，PortAudio 已死锁")
+        return False
+    if result["err"] is not None:
+        logger.error(f"❌ [PA-Reinit] 异常: {result['err']}")
+        return False
+    logger.info("✅ [PA-Reinit] PortAudio 重置成功")
+    _mark_portaudio_healthy()
+    return True
+
 
 class AudioCapture:
     """
@@ -317,14 +393,39 @@ class AudioCapture:
             logger.warning("录音已在进行中")
             return True
 
+        # Pro v2.0.5: PortAudio 已知卡死直接 fail-fast，不再耗 3s 等创建超时
+        # 之前 main.py 每次按键 new AudioCapture()，旧实例的 close_thread 上次卡死
+        # 但新实例感知不到，只能踩同样的 3s 创建超时。改成模块级健康检查。
+        unhealthy, reason = _is_portaudio_unhealthy()
+        if unhealthy:
+            logger.error(f"❌ [PA-Health] PortAudio unhealthy ({reason})，跳过本次录音")
+            try:
+                from core import notifier
+                notifier.notify("FastVoice Pro", "⚠️ 麦克风需要重启应用才能恢复")
+            except Exception:
+                pass
+            self._is_recording = False
+            self._recording_start_time = None
+            return False
+
         # Layer 1 (bugfix-mic-stuck-2026-05-19): 等上次 close 线程结束（最多 2 秒）
-        # 避免新流创建时旧 close 仍在 PortAudio C 层阻塞
-        prev_close = getattr(self, '_close_thread', None)
+        # 避免新流创建时旧 close 仍在 PortAudio C 层阻塞。
+        # Pro v2.0.5: 用模块级 _PA_LAST_CLOSE_THREAD 替代实例属性，跨实例可见
+        prev_close = _PA_LAST_CLOSE_THREAD
         if prev_close is not None and prev_close.is_alive():
-            logger.debug("⏳ [Layer 1] 等待上次 close 线程结束...")
+            logger.debug("⏳ [Layer 1] 等待上次 close 线程结束（跨实例）...")
             prev_close.join(timeout=2.0)
             if prev_close.is_alive():
-                logger.warning("⚠️ [Layer 1] 上次 close 2s 未结束，依赖 Layer 2 watchdog")
+                logger.warning("⚠️ [Layer 1] 上次 close 2s 未结束，标记 unhealthy")
+                _mark_portaudio_unhealthy("close_thread_hang")
+                try:
+                    from core import notifier
+                    notifier.notify("FastVoice Pro", "⚠️ 麦克风异常，建议重启应用")
+                except Exception:
+                    pass
+                self._is_recording = False
+                self._recording_start_time = None
+                return False
             else:
                 logger.debug("✅ [Layer 1] 上次 close 已结束")
 
@@ -514,6 +615,24 @@ class AudioCapture:
                 logger.warning("   - 麦克风被其他应用占用")
                 logger.warning("   - macOS 隐私设置未授权")
                 logger.warning("   - 音频驱动问题")
+
+                # Pro v2.0.5: 创建超时即标记 unhealthy，避免下次按键再耗 3s
+                # 同时尝试一次带超时的 reinit（5s），救得活就清 unhealthy
+                _mark_portaudio_unhealthy("stream_create_timeout")
+                if _try_reinit_portaudio_with_timeout(timeout=5.0):
+                    logger.info("🔄 [PA-Health] reinit 成功，下次按键可重试")
+                    try:
+                        from core import notifier
+                        notifier.notify("FastVoice Pro", "麦克风已恢复，请重新录音")
+                    except Exception:
+                        pass
+                else:
+                    logger.error("❌ [PA-Health] reinit 失败/超时，需要重启应用")
+                    try:
+                        from core import notifier
+                        notifier.notify("FastVoice Pro", "⚠️ 麦克风死锁，请重启应用")
+                    except Exception:
+                        pass
 
                 # v1.5.7: 处理 race condition - 后台线程可能在 wait() 返回 False
                 # 之后刚好把 stream 写到 result 里。短等 0.5s 让它跑完 finally
@@ -707,29 +826,27 @@ class AudioCapture:
         if stream_to_close is None:
             return
 
-        # Layer 2 (bugfix-mic-stuck-2026-05-19): 3s watchdog，超时强制 PortAudio reinit
+        # Layer 2 (bugfix-mic-stuck-2026-05-19): 3s watchdog，超时尝试 PortAudio reinit
+        # Pro v2.0.5: 用 _try_reinit_portaudio_with_timeout 替代直接 sd._terminate()
+        # 之前的实现 watchdog Timer 直接调 sd._terminate()，但 _terminate 自身也走
+        # PortAudio C 层互斥锁，跟卡住的 close 抢锁，结果 watchdog 自己卡死，连
+        # "❌ reinit 失败"日志都打不出来。改成 reinit 跑独立线程，主调用方等 5s。
         close_done = threading.Event()
 
         def force_reinit_portaudio():
             if close_done.is_set():
                 return
-            logger.error("🚨 [Layer 2 watchdog] close 超过 3s，强制 PortAudio reinit")
+            logger.error("🚨 [Layer 2 watchdog] close 超过 3s，触发带超时的 PortAudio reinit")
+            _mark_portaudio_unhealthy("close_hang_3s")
+            ok = _try_reinit_portaudio_with_timeout(timeout=5.0)
             try:
-                sd._terminate()
-                sd._initialize()
-                logger.info("✅ [Layer 2] PortAudio 已重置")
-                try:
-                    from core import notifier
+                from core import notifier
+                if ok:
                     notifier.notify("FastVoice Pro", "麦克风已自动恢复，可以重新录音")
-                except Exception:
-                    pass
-            except Exception as e:
-                logger.error(f"❌ [Layer 2] PortAudio reinit 失败: {e}")
-                try:
-                    from core import notifier
-                    notifier.notify("FastVoice Pro", "⚠️ 麦克风异常，建议重启应用")
-                except Exception:
-                    pass
+                else:
+                    notifier.notify("FastVoice Pro", "⚠️ 麦克风死锁，请重启应用")
+            except Exception:
+                pass
 
         watchdog = threading.Timer(3.0, force_reinit_portaudio)
         watchdog.daemon = True
@@ -768,7 +885,10 @@ class AudioCapture:
             daemon=True  # 进程退出时自动清理
         )
         self._close_thread.start()
-        logger.debug("📌 [主线程] 后台关闭线程已启动")
+        # Pro v2.0.5: 注册到模块级，让下次（即使是新实例的）start_recording 能感知
+        global _PA_LAST_CLOSE_THREAD
+        _PA_LAST_CLOSE_THREAD = self._close_thread
+        logger.debug("📌 [主线程] 后台关闭线程已启动（已注册模块级）")
 
     def _audio_callback(self, indata, frames, time_info, status):
         """

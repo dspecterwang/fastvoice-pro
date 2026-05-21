@@ -1,5 +1,27 @@
 # Changelog
 
+## [Pro v2.0.5] - 2026-05-21
+
+### 修复
+- **PortAudio 死锁后无法恢复**：`core/audio_capture.py`
+  - 现象（2026-05-21 09:29 日志）：第 11 次录音 `_close_stream_in_background` 触发 3s
+    watchdog → 调 `sd._terminate()` 试图重置 PortAudio → watchdog 自己卡死
+    （因为 `_terminate` 也走 PortAudio C 层互斥锁，跟还没退出的 `stream.stop()`
+    抢同一把锁），日志里**没有** `✅ PortAudio 已重置` 也没有 `❌ reinit 失败`
+    —— reinit 函数压根没返回。后续每次按 alt 都踩 3s 创建超时
+  - 多实例放大问题：`main.py:362` 每次按键 `self.audio_capture = AudioCapture()`
+    新实例，旧实例的 `_close_thread` 状态对新实例不可见 → Layer 1 的 close-join
+    形同虚设
+  - 修复 1：模块级 PortAudio 健康状态 `_PA_UNHEALTHY` + `_PA_LAST_CLOSE_THREAD`
+    跨实例共享。`start_recording` 入口先检查 unhealthy → fail-fast，避免反复
+    踩 3s 创建超时
+  - 修复 2：`_try_reinit_portaudio_with_timeout(timeout=5.0)` 把
+    `sd._terminate/_initialize` 跑在独立线程，主调用方等 5s。即使 reinit 永远
+    回不来，也不会拖死 watchdog Timer 线程
+  - 修复 3：创建超时也走 unhealthy 标记 + 尝试 reinit，救得活就清 unhealthy；
+    救不活则通知用户"麦克风死锁，请重启应用"
+  - 验证：模块级 mark/reinit 函数冒烟测试通过
+
 ## [Pro v2.0.4] - 2026-05-20
 
 ### 修复
