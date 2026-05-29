@@ -51,8 +51,9 @@ class VoiceOverlay(QWidget):
     # ── 窗口属性 ────────────────────────────────────────
 
     def _setup_window(self):
+        # Qt.Popup → macOS 底层创建 QNSPanel (非 NSWindow)
         self.setWindowFlags(
-            Qt.WindowType.SplashScreen
+            Qt.WindowType.Popup
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.WindowDoesNotAcceptFocus
@@ -61,21 +62,23 @@ class VoiceOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setFixedSize(_WINDOW_W, _WINDOW_H)
 
     def _apply_native_ns_panel(self):
-        """原生 NSWindow: 浮动层级 + 全 Spaces + 穿透鼠标"""
+        """NSNonactivatingPanelMask + FullScreenAuxiliary → 全屏 Space 可见"""
         try:
             from ctypes import c_void_p
             import objc
             win_id = int(self.winId())
-            ns_view = objc.objc_object(c_void_p=win_id)
-            ns_window = ns_view.window()
-            if ns_window is not None:
-                ns_window.setLevel_(5)
-                ns_window.setCollectionBehavior_(1 << 0 | 1 << 3)
-                ns_window.setIgnoresMouseEvents_(True)
+            panel = objc.objc_object(c_void_p=win_id).window()
+            if panel is None:
+                return
+            panel.setStyleMask_(128)           # NSBorderlessWindowMask | NSNonactivatingPanelMask
+            panel.setLevel_(5)                  # NSFloatingWindowLevel
+            panel.setCollectionBehavior_(1 | (1 << 17) | (1 << 4) | (1 << 3))
+            panel.setIgnoresMouseEvents_(True)
+            panel.setHasShadow_(False)
+            panel.setOpaque_(False)
         except Exception:
             pass
 
@@ -172,9 +175,15 @@ class VoiceOverlay(QWidget):
         self._setup_position()
         self.show()
         self._apply_native_ns_panel()
+        # 延迟加固：Qt 可能在事件循环处理完 show 后覆盖 styleMask
+        QTimer.singleShot(50, self._reapply_if_visible)
         self._start_animations()
         self._start_waveform_timer()
         logger.debug("VoiceOverlay shown")
+
+    def _reapply_if_visible(self):
+        if self.isVisible():
+            self._apply_native_ns_panel()
 
     def hide_overlay(self):
         QTimer.singleShot(0, self._do_hide)
@@ -183,6 +192,7 @@ class VoiceOverlay(QWidget):
         self._stop_waveform_timer()
         self._stop_animations()
         self.hide()
+        logger.debug("VoiceOverlay hidden")
         logger.debug("VoiceOverlay hidden")
 
     # ── 绘制 ────────────────────────────────────────────

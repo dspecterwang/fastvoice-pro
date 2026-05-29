@@ -309,6 +309,19 @@ After v2.2:
 
 ---
 
+## 已知 Bug
+
+### BUG-001: 录音文件未保存
+
+- **发现日期**: 2026-05-29
+- **严重程度**: 低（用户不依赖录音回放）
+- **现象**: `audio/recordings/` 始终为空，所有录音未被写入磁盘
+- **根因**: v1.5.x → v2.0 迁移时漏掉了 `save_audio()` 调用。`audio_capture.py:1057` 有 `save_audio()` 方法，`main.py:150` 有 `_save_audio_executor` 线程池，但 `finalize_recording` 中从未调用
+- **修复**: 在 `main.py` 的 `finalize_recording` 中，`stop_recording()` 之后、`process_audio()` 之前，加 `cap.save_audio(audio_data)` + `_save_audio_executor.submit()`
+- **参考**: 旧版 `~/Documents/claude/fastvoice/main.py:347` 有正确实现
+
+---
+
 **文档版本**: v1.0
 **关联文档**:
 - ARCHITECTURE.md — 系统架构
