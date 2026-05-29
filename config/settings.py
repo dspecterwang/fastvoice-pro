@@ -308,6 +308,16 @@ class Settings:
     def use_ai_text_processing(self, value: bool):
         self.set("text_processing.use_ai", value)
 
+    # v2.1: 文本优化开关
+    @property
+    def text_optimize_enabled(self) -> bool:
+        """是否启用文本优化（LLM 格式化 + 自修正理解）"""
+        return self.get("text_processing.text_optimize", False)
+
+    @text_optimize_enabled.setter
+    def text_optimize_enabled(self, value: bool):
+        self.set("text_processing.text_optimize", value)
+
     # v1.5.0: 标点恢复配置
     @property
     def use_punctuation_model(self) -> bool:

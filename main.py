@@ -34,6 +34,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from config import (
     APP_NAME,
     APP_NAME_EN,
+    DEFAULT_TEXT_OPTIMIZE,
     IS_MACOS,
     LOG_DATE_FORMAT,
     LOG_FORMAT,
@@ -43,7 +44,7 @@ from config import (
     get_settings,
     get_storage_dir,
 )
-from core.audio_capture import AudioCapture
+from core.audio_capture import AudioCapture, _is_portaudio_unhealthy
 from core.asr_engine import get_asr_engine
 from core.asr_worker import ASRWorker
 from core.hotkey_manager import HotkeyAction, HotkeyManager
@@ -51,6 +52,8 @@ from core.memory_manager import get_memory_manager
 from core.text_injector import get_text_injector
 from core.session import Session, SessionState, new_session
 from core import notifier
+from ui.overlay_window import VoiceOverlay
+from core import restart_guard
 from llm.llm_engine import LlamaCppEngine
 from llm.prompt_builder import PromptBuilder
 from llm.safety import SafetyChecker
@@ -187,6 +190,9 @@ class FastVoiceProApp(QObject):
 
         self.settings_window = None
 
+        # v2.1: 语音输入浮窗
+        self._voice_overlay = VoiceOverlay()
+
         logger.info(f"{APP_NAME} v{VERSION} 初始化完成")
 
     # ----- 状态机 -----
@@ -215,6 +221,8 @@ class FastVoiceProApp(QObject):
             self._current_translate = False
             if old != AppState.IDLE:
                 logger.info(f"force IDLE from {old.value}")
+                # v2.1: 确保浮窗在异常情况下也被隐藏
+                self._voice_overlay.hide_overlay()
 
     def _return_to_idle(self):
         self._force_idle()
@@ -268,6 +276,9 @@ class FastVoiceProApp(QObject):
         logger.info("=" * 60)
         logger.info(f"🚪 [shutdown] 开始关闭 {APP_NAME}")
         logger.info("=" * 60)
+
+        # v2.1: 隐藏浮窗
+        self._voice_overlay.hide_overlay()
 
         with self._shutdown_lock:
             self._is_shutting_down = True
@@ -369,10 +380,22 @@ class FastVoiceProApp(QObject):
                 logger.error("start_recording 失败")
                 if self._current_session:
                     self._current_session.transition(SessionState.ABORTED, reason="start_failed")
+                # Pro v2.0.6: PortAudio 已死锁就触发自重启，进程内救不回来
+                unhealthy, reason = _is_portaudio_unhealthy()
+                if unhealthy:
+                    logger.error(f"🚨 [v2.0.6] PortAudio unhealthy ({reason}) → 触发自重启")
+                    self._force_idle()
+                    restart_guard.schedule_restart(
+                        reason=f"portaudio_{reason}",
+                        pid_file_path=_PID_FILE,
+                    )
+                    return
                 notifier.notify("FastVoice Pro", "麦克风启动失败，请重试")
                 self._force_idle()
                 return
             logger.info(f"🎙 录音开始 (translate={translate}, session={sid})")
+            # v2.1: 显示语音输入浮窗
+            self._voice_overlay.show_animated()
         except Exception as e:
             logger.error(f"开始录音异常: {e}", exc_info=True)
             if self._current_session:
@@ -392,6 +415,9 @@ class FastVoiceProApp(QObject):
 
         if not self._transition_state(AppState.FINALIZING):
             return
+
+        # v2.1: 隐藏语音输入浮窗
+        self._voice_overlay.hide_overlay()
 
         # bugfix-mic-stuck-2026-05-19: Session 转 FINALIZING
         if self._current_session:
@@ -498,7 +524,7 @@ class FastVoiceProApp(QObject):
             return
 
         try:
-            built = self._llm_prompt_builder.build(mode, raw_text)
+            built = self._llm_prompt_builder.build(mode, raw_text, text_optimize=self.text_optimize_enabled)
             if built is None:
                 self._llm_failed_signal.emit(session_id, raw_text, "prompt_build_failed")
                 return
@@ -622,6 +648,18 @@ class FastVoiceProApp(QObject):
         self._llm_available = ok
         return ok
 
+    # ----- 文本优化开关 -----
+
+    @property
+    def text_optimize_enabled(self) -> bool:
+        return self.settings.text_optimize_enabled
+
+    def toggle_text_optimize(self, enabled: bool):
+        self.settings.text_optimize_enabled = enabled
+        logger.info(f"文本优化已{'启用' if enabled else '禁用'}")
+        if hasattr(self, '_act_text_optimize'):
+            self._act_text_optimize.setChecked(enabled)
+
     # ----- 设置窗口（精简版）-----
 
     def show_settings(self):
@@ -656,6 +694,10 @@ def main():
     logger.info(f"🚀 {APP_NAME} v{VERSION} 启动中...")
     logger.info("=" * 60)
 
+    # Pro v2.0.6: 检查是否由 restart_guard 触发的自重启
+    # 如有，记日志并稍后给用户一个"已恢复"的提示
+    _restart_marker = restart_guard.consume_restart_marker()
+
     if is_already_running():
         logger.warning("已有实例运行，退出")
         sys.exit(0)
@@ -684,6 +726,13 @@ def main():
         act_settings = QAction("设置", menu)
         act_settings.triggered.connect(app.show_settings)
         menu.addAction(act_settings)
+        # v2.1: 文本优化开关
+        act_text_optimize = QAction("文本优化", menu)
+        act_text_optimize.setCheckable(True)
+        act_text_optimize.setChecked(app.text_optimize_enabled)
+        act_text_optimize.triggered.connect(app.toggle_text_optimize)
+        menu.addAction(act_text_optimize)
+        app._act_text_optimize = act_text_optimize
         menu.addSeparator()
         act_quit = QAction("退出", menu)
         act_quit.triggered.connect(qt_app.quit)
@@ -695,6 +744,15 @@ def main():
     qt_app.aboutToQuit.connect(remove_pid_file)
 
     logger.info("✓ 应用启动完成 - 通过托盘图标打开设置")
+
+    # Pro v2.0.6: 自重启完成后给用户一个"已恢复"反馈
+    if _restart_marker is not None:
+        logger.info(f"♻️ 自重启完成: marker={_restart_marker}")
+        # 延迟 1.5s 通知，避免跟 execv 前那条"正在重启…"叠在一起
+        QTimer.singleShot(1500, lambda: notifier.notify(
+            "FastVoice Pro", "✅ 麦克风已恢复，可以继续使用"
+        ))
+
     sys.exit(qt_app.exec())
 
 

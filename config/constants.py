@@ -8,7 +8,7 @@ from pathlib import Path
 # ==================== 项目信息 ====================
 APP_NAME = "快人快语 Pro"
 APP_NAME_EN = "FastVoicePro"
-VERSION = "2.0.0-dev"
+VERSION = "2.0.6"
 
 # ==================== 路径配置 ====================
 # 项目根目录
@@ -129,6 +129,9 @@ DEFAULT_TEXT_PROCESSING = {
     "punctuation_model_path": "external/CT-Transformer-punctuation/cttpunctuator/src/onnx/punc.onnx",  # ONNX 模型路径
     "fallback_on_error": True,  # 模型失败时是否回退到规则方案（True 以确保兼容性）
 }
+
+# v2.1: 文本优化开关
+DEFAULT_TEXT_OPTIMIZE = False
 
 # 文字注入默认配置
 DEFAULT_INJECTION = {

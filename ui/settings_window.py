@@ -434,23 +434,39 @@ class SettingsWindow(QWidget):
         return group
 
     def _create_text_processing_group(self) -> QGroupBox:
-        """创建文本处理设置组"""
+        """创建文本处理设置组 (v2.1 重新设计)"""
         group = QGroupBox("文本处理")
-        layout = QGridLayout()
+        layout = QVBoxLayout()
+        layout.setSpacing(10)
 
-        # 说明文字
-        description = QLabel(
-            "自动处理识别结果："
-            "• 去除语气词（嗯嗯、啊啊等）"
-            "• 智能添加标点符号"
+        # ── 文本优化开关 ──
+        opt_row = QHBoxLayout()
+        self.text_optimize_checkbox = QCheckBox("文本优化")
+        self.text_optimize_checkbox.setToolTip(
+            "启用后 LLM 会对语音识别结果进行格式化优化：\n"
+            "• 序号识别（第一/第二 → 1. / 2.）\n"
+            "• 结构化格式化（自动分段、列表识别）\n"
+            "• 理解自修正指令（\"第三不要了\" → 删除第三项）"
         )
-        description.setStyleSheet("color: #333; font-size: 11px;")
-        layout.addWidget(description, 0, 0, 1, 3)
+        opt_label = QLabel(
+            "LLM 格式化 + 自修正理解（翻译模式自动禁用）"
+        )
+        opt_label.setStyleSheet("color: #666; font-size: 11px;")
+        opt_row.addWidget(self.text_optimize_checkbox)
+        opt_row.addWidget(opt_label)
+        opt_row.addStretch()
+        layout.addLayout(opt_row)
 
-        # 状态说明
-        status = QLabel("文本处理已启用（基于规则）")
-        status.setStyleSheet("color: green; font-size: 10px;")
-        layout.addWidget(status, 1, 0, 1, 3)
+        # ── 分隔 ──
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.HLine)
+        sep.setFrameShadow(QFrame.Shadow.Sunken)
+        layout.addWidget(sep)
+
+        # ── LLM 状态 ──
+        self.llm_status_label = QLabel()
+        self.llm_status_label.setStyleSheet("font-size: 11px;")
+        layout.addWidget(self.llm_status_label)
 
         group.setLayout(layout)
         return group
@@ -751,6 +767,22 @@ class SettingsWindow(QWidget):
         else:
             QMessageBox.warning(self, "失败", f"{direction} 模型下载失败！")
 
+    def _update_llm_status(self):
+        """更新 LLM 状态显示"""
+        try:
+            from llm.llm_engine import LlamaCppEngine
+            model_path = str(Path(__file__).parent.parent / "models" / "llm" / "Qwen_Qwen3-1.7B-GGUF_Qwen3-1.7B-Q8_0.gguf")
+            if Path(model_path).exists():
+                size = Path(model_path).stat().st_size / (1024**3)
+                self.llm_status_label.setText(f"LLM 模型: Qwen3-1.7B (GGUF, {size:.1f}GB) — 已就绪 ✓")
+                self.llm_status_label.setStyleSheet("color: green; font-size: 11px;")
+            else:
+                self.llm_status_label.setText("LLM 模型: 未下载")
+                self.llm_status_label.setStyleSheet("color: #ff9800; font-size: 11px;")
+        except Exception:
+            self.llm_status_label.setText("LLM 模型: 状态未知")
+            self.llm_status_label.setStyleSheet("color: #999; font-size: 11px;")
+
     def _on_recover_hotkey(self):
         """恢复快捷键监听"""
         try:
@@ -881,6 +913,11 @@ class SettingsWindow(QWidget):
         self.auto_cleanup_checkbox.setChecked(self.settings.cleanup_enabled)
         self.cleanup_days_spinbox.setValue(self.settings.cleanup_days)
 
+        # v2.1: 文本优化
+        if hasattr(self, 'text_optimize_checkbox'):
+            self.text_optimize_checkbox.setChecked(self.settings.text_optimize_enabled)
+            self._update_llm_status()
+
         # 注入方式
         current_method = self.settings.injection_method
         for i in range(self.injection_method_combo.count()):
@@ -975,6 +1012,13 @@ class SettingsWindow(QWidget):
             # 音频清理
             self.settings.cleanup_enabled = self.auto_cleanup_checkbox.isChecked()
             self.settings.cleanup_days = self.cleanup_days_spinbox.value()
+
+            # v2.1: 文本优化
+            if hasattr(self, 'text_optimize_checkbox'):
+                old_text_optimize = self.settings.text_optimize_enabled
+                self.settings.text_optimize_enabled = self.text_optimize_checkbox.isChecked()
+                if old_text_optimize != self.settings.text_optimize_enabled:
+                    changed_settings["text_optimize"] = True
 
             # 注入方式
             old_injection = self.settings.injection_method
