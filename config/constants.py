@@ -8,7 +8,7 @@ from pathlib import Path
 # ==================== 项目信息 ====================
 APP_NAME = "快人快语 Pro"
 APP_NAME_EN = "FastVoicePro"
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 # ==================== 路径配置 ====================
 # 项目根目录
