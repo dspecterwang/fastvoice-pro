@@ -24,13 +24,15 @@
       "auto_gain": true,
       "target_rms": 3000,
       "max_gain": 4.0
-    }
+    },
+    "microphone_device": "MacBook Air麦克风"
   },
   "translation": {
     "mode": "button",
     "target_language": "en",
     "source_language": "zh",
-    "engine": "marianmt"
+    "engine": "marianmt",
+    "direction": "zh2en"
   },
   "cleanup": {
     "enabled": true,
@@ -53,5 +55,8 @@
   },
   "asr": {
     "language": "auto"
+  },
+  "ui": {
+    "overlay_enabled": true
   }
 }

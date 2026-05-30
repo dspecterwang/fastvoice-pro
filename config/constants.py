@@ -133,6 +133,20 @@ DEFAULT_TEXT_PROCESSING = {
 # v2.1: 文本优化开关
 DEFAULT_TEXT_OPTIMIZE = False
 
+# ASR 语言选项
+ASR_LANGUAGES = [
+    ("auto", "自动检测"),
+    ("zh", "中文"),
+    ("en", "English"),
+    ("ja", "日本語"),
+    ("ko", "한국어"),
+    ("yue", "粵語"),
+]
+# 采样率选项
+SAMPLE_RATES = [8000, 16000, 22050, 44100]
+# LLM 模型
+LLM_MODEL_RELATIVE_PATH = "models/llm/Qwen_Qwen3-1.7B-GGUF_Qwen3-1.7B-Q8_0.gguf"
+
 # 文字注入默认配置
 DEFAULT_INJECTION = {
     "method": "win32_native" if IS_WINDOWS else "clipboard",  # Windows 优先使用原生注入

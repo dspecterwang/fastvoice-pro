@@ -370,7 +370,11 @@ class FastVoiceProApp(QObject):
 
         try:
             self.asr_worker.start_session()
-            self.audio_capture = AudioCapture()
+            self.audio_capture = AudioCapture(
+                sample_rate=self.settings.sample_rate,
+                vad_threshold=self.settings.vad_threshold,
+                device=self.settings.microphone_device or None,
+            )
             # Layer 3: 注册 abort callback（callback 线程触发 → emit signal 到主线程）
             self.audio_capture.set_abort_callback(
                 lambda reason, _sid=sid: self._audio_abort_signal.emit(_sid, reason)
@@ -394,8 +398,9 @@ class FastVoiceProApp(QObject):
                 self._force_idle()
                 return
             logger.info(f"🎙 录音开始 (translate={translate}, session={sid})")
-            # v2.1: 显示语音输入浮窗
-            self._voice_overlay.show_animated()
+            # v2.1: 语音输入浮窗（可开关）
+            if self.overlay_enabled:
+                self._voice_overlay.show_animated()
         except Exception as e:
             logger.error(f"开始录音异常: {e}", exc_info=True)
             if self._current_session:
@@ -499,13 +504,9 @@ class FastVoiceProApp(QObject):
             self._inject_and_idle(text)
 
     def _select_translate_mode(self, text: str) -> str:
-        """简单启发式：含 ≥30% 中文字符 → zh→en，否则 en→zh"""
-        if not text:
-            return "translate_zh2en"
-        chinese = sum(1 for ch in text if '一' <= ch <= '鿿')
-        meaningful = sum(1 for ch in text if ch.isalnum() or '一' <= ch <= '鿿')
-        ratio = chinese / max(meaningful, 1)
-        return "translate_zh2en" if ratio >= 0.3 else "translate_en2zh"
+        """使用用户设置的翻译方向，不再启发式猜测"""
+        direction = self.settings.translate_direction
+        return f"translate_{direction}"
 
     # ----- LLM worker 线程 -----
 
@@ -660,6 +661,36 @@ class FastVoiceProApp(QObject):
         if hasattr(self, '_act_text_optimize'):
             self._act_text_optimize.setChecked(enabled)
 
+    # ----- 语音浮窗开关 -----
+
+    @property
+    def overlay_enabled(self) -> bool:
+        return self.settings.get("ui.overlay_enabled", True)
+
+    @overlay_enabled.setter
+    def overlay_enabled(self, value: bool):
+        self.settings.set("ui.overlay_enabled", value)
+
+    def toggle_overlay(self, enabled: bool):
+        self.overlay_enabled = enabled
+        logger.info(f"语音浮窗已{'启用' if enabled else '禁用'}")
+        if hasattr(self, '_act_overlay'):
+            self._act_overlay.setChecked(enabled)
+
+    # ----- 翻译方向 -----
+
+    def set_translate_direction(self, direction: str):
+        self.settings.translate_direction = direction
+        logger.info(f"翻译方向: {direction}")
+        self._sync_translate_menu()
+
+    def _sync_translate_menu(self):
+        cur = self.settings.translate_direction
+        if hasattr(self, '_act_zh2en'):
+            self._act_zh2en.setChecked(cur == "zh2en")
+        if hasattr(self, '_act_en2zh'):
+            self._act_en2zh.setChecked(cur == "en2zh")
+
     # ----- 设置窗口（精简版）-----
 
     def show_settings(self):
@@ -726,13 +757,35 @@ def main():
         act_settings = QAction("设置", menu)
         act_settings.triggered.connect(app.show_settings)
         menu.addAction(act_settings)
-        # v2.1: 文本优化开关
+        menu.addSeparator()
+        # v2.1: 文本优化
         act_text_optimize = QAction("文本优化", menu)
         act_text_optimize.setCheckable(True)
         act_text_optimize.setChecked(app.text_optimize_enabled)
         act_text_optimize.triggered.connect(app.toggle_text_optimize)
         menu.addAction(act_text_optimize)
         app._act_text_optimize = act_text_optimize
+        # v2.1: 语音浮窗
+        act_overlay = QAction("语音浮窗", menu)
+        act_overlay.setCheckable(True)
+        act_overlay.setChecked(app.overlay_enabled)
+        act_overlay.triggered.connect(app.toggle_overlay)
+        menu.addAction(act_overlay)
+        app._act_overlay = act_overlay
+        # v2.1: 翻译方向子菜单
+        menu_translate = QMenu("翻译方向", menu)
+        act_zh2en = QAction("中文 → 英文", menu_translate)
+        act_zh2en.setCheckable(True)
+        act_en2zh = QAction("英文 → 中文", menu_translate)
+        act_en2zh.setCheckable(True)
+        app._act_zh2en = act_zh2en
+        app._act_en2zh = act_en2zh
+        act_zh2en.triggered.connect(lambda: app.set_translate_direction("zh2en"))
+        act_en2zh.triggered.connect(lambda: app.set_translate_direction("en2zh"))
+        app._sync_translate_menu()
+        menu_translate.addAction(act_zh2en)
+        menu_translate.addAction(act_en2zh)
+        menu.addMenu(menu_translate)
         menu.addSeparator()
         act_quit = QAction("退出", menu)
         act_quit.triggered.connect(qt_app.quit)

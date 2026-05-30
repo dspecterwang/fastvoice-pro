@@ -318,6 +318,18 @@ class Settings:
     def text_optimize_enabled(self, value: bool):
         self.set("text_processing.text_optimize", value)
 
+    # v2.1: 翻译方向
+    @property
+    def translate_direction(self) -> str:
+        """翻译方向: 'zh2en' 或 'en2zh'"""
+        return self.get("translation.direction", "zh2en")
+
+    @translate_direction.setter
+    def translate_direction(self, value: str):
+        if value not in ("zh2en", "en2zh"):
+            raise ValueError("翻译方向必须是 'zh2en' 或 'en2zh'")
+        self.set("translation.direction", value)
+
     # v1.5.0: 标点恢复配置
     @property
     def use_punctuation_model(self) -> bool:
