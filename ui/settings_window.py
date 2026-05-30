@@ -343,23 +343,23 @@ class TranslationPage(_Page):
         self._build()
 
     def _build(self):
-        grp = QGroupBox("翻译方向")
-        grp.setStyleSheet(CONTENT)
-        g = QVBoxLayout()
         self._dir_group = QButtonGroup(self)
-        pairs = [
-            ("zh2en", "中文 → 英文"),
-            ("en2zh", "英文 → 中文"),
-        ]
-        for code, label in pairs:
-            rb = QRadioButton(label)
-            self._dir_group.addButton(rb)
-            g.addWidget(rb)
-            setattr(self, f"_dir_{code}", rb)
-        grp.setLayout(g)
-        self._content_layout.addWidget(grp)
+        self._dir_buttons = {}
 
-        # LLM 状态
+        for src, pairs in self.settings.translate_pairs_by_src.items():
+            src_name = self.settings.TRANSLATE_LANGS[src]
+            grp = QGroupBox(src_name)
+            grp.setStyleSheet(CONTENT)
+            g = QVBoxLayout()
+            for code, label in pairs:
+                # label is "中文 → 英文", just show target side
+                rb = QRadioButton(label.split(" → ")[1])
+                self._dir_group.addButton(rb)
+                g.addWidget(rb)
+                self._dir_buttons[code] = rb
+            grp.setLayout(g)
+            self._content_layout.addWidget(grp)
+
         grp2 = QGroupBox("翻译引擎")
         grp2.setStyleSheet(CONTENT)
         g2 = QVBoxLayout()
@@ -382,22 +382,18 @@ class TranslationPage(_Page):
             self._llm_label.setStyleSheet(WARN_LABEL)
 
     def load(self):
-        dir_map = {
-            "zh2en": getattr(self, "_dir_zh2en", None),
-            "en2zh": getattr(self, "_dir_en2zh", None),
-        }
         cur = self.settings.translate_direction
-        rb = dir_map.get(cur)
+        rb = self._dir_buttons.get(cur)
         if rb:
             rb.setChecked(True)
-        elif hasattr(self, "_dir_zh2en"):
-            getattr(self, "_dir_zh2en").setChecked(True)
+        elif self._dir_buttons:
+            list(self._dir_buttons.values())[0].setChecked(True)
 
     def save(self):
-        if hasattr(self, "_dir_zh2en") and getattr(self, "_dir_zh2en").isChecked():
-            self.settings.translate_direction = "zh2en"
-        elif hasattr(self, "_dir_en2zh") and getattr(self, "_dir_en2zh").isChecked():
-            self.settings.translate_direction = "en2zh"
+        for code, rb in self._dir_buttons.items():
+            if rb.isChecked():
+                self.settings.translate_direction = code
+                break
 
 
 # ── Advanced 页面 ─────────────────────────────────────────

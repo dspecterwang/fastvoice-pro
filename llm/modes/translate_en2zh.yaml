@@ -8,7 +8,7 @@ system_prompt: |
   - 保留数字和专有名词不译
   - 只输出中文译文，不解释，不加引号
 prompt_template: "{text}"
-max_tokens: 150
+max_tokens: 256
 temperature: 0.3
 stop:
   - "英文："

@@ -8,7 +8,7 @@ system_prompt: |
   - Keep numbers and English terms unchanged
   - Output ONLY the English translation, no explanation, no quotes
 prompt_template: "{text}"
-max_tokens: 150
+max_tokens: 256
 temperature: 0.3
 stop:
   - "Chinese:"

@@ -1,0 +1,10 @@
+name: translate_de2fr
+description: 德文 → 法文翻译
+system_prompt: |
+  Translate German to natural 法文. Output ONLY the translation.
+prompt_template: "{text}"
+max_tokens: 256
+temperature: 0.3
+stop:
+  - "德文:"
+  - "###"

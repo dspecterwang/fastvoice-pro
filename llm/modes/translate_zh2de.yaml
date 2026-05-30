@@ -1,0 +1,10 @@
+name: translate_zh2de
+description: 中文 → 德文翻译
+system_prompt: |
+  Translate Chinese to natural German. Output ONLY the translation.
+prompt_template: "{text}"
+max_tokens: 256
+temperature: 0.3
+stop:
+  - "Chinese:"
+  - "###"

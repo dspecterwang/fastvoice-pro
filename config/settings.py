@@ -319,15 +319,36 @@ class Settings:
         self.set("text_processing.text_optimize", value)
 
     # v2.1: 翻译方向
+    # 6 语言 × 5 目标 = 30 对完整互译网格
+    TRANSLATE_LANGS = {
+        "zh": "中文", "en": "英文", "ja": "日文", "ko": "韩文", "fr": "法文", "de": "德文"
+    }
+
+    @property
+    def all_translate_pairs(self):
+        result = []
+        for src, src_name in self.TRANSLATE_LANGS.items():
+            for tgt, tgt_name in self.TRANSLATE_LANGS.items():
+                if tgt != src:
+                    result.append((f"{src}2{tgt}", f"{src_name} → {tgt_name}"))
+        return result
+
+    @property
+    def translate_pairs_by_src(self):
+        result = {}
+        for src, src_name in self.TRANSLATE_LANGS.items():
+            pairs = [(f"{src}2{tgt}", f"{src_name} → {tgt_name}")
+                     for tgt, tgt_name in self.TRANSLATE_LANGS.items() if tgt != src]
+            result[src] = pairs
+        return result
+
     @property
     def translate_direction(self) -> str:
-        """翻译方向: 'zh2en' 或 'en2zh'"""
+        """翻译方向"""
         return self.get("translation.direction", "zh2en")
 
     @translate_direction.setter
     def translate_direction(self, value: str):
-        if value not in ("zh2en", "en2zh"):
-            raise ValueError("翻译方向必须是 'zh2en' 或 'en2zh'")
         self.set("translation.direction", value)
 
     # v1.5.0: 标点恢复配置

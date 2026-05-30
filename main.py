@@ -136,6 +136,8 @@ class FastVoiceProApp(QObject):
     _llm_failed_signal = pyqtSignal(int, str, str)   # session_id, raw_text, reason
     # Layer 3 (bugfix-mic-stuck-2026-05-19): callback 线程 abort → 主线程
     _audio_abort_signal = pyqtSignal(int, str)       # session_id, reason
+    # v2.1: 录音超时自动停止 → 主线程 finalize
+    _auto_stop_signal = pyqtSignal(int, bytes, bool) # session_id, audio_data, translate
 
     def __init__(self):
         super().__init__()
@@ -155,6 +157,7 @@ class FastVoiceProApp(QObject):
         self._llm_done_signal.connect(self._on_llm_done_main)
         self._llm_failed_signal.connect(self._on_llm_failed_main)
         self._audio_abort_signal.connect(self._on_audio_abort_main)
+        self._auto_stop_signal.connect(self._on_auto_stop_main)
 
         # 状态机
         self._state = AppState.IDLE
@@ -370,10 +373,13 @@ class FastVoiceProApp(QObject):
 
         try:
             self.asr_worker.start_session()
+            sid = self._session_id
+            is_trans = translate
             self.audio_capture = AudioCapture(
                 sample_rate=self.settings.sample_rate,
                 vad_threshold=self.settings.vad_threshold,
                 device=self.settings.microphone_device or None,
+                on_auto_stop=lambda data: self._auto_stop_signal.emit(sid, data, is_trans),
             )
             # Layer 3: 注册 abort callback（callback 线程触发 → emit signal 到主线程）
             self.audio_capture.set_abort_callback(
@@ -614,6 +620,21 @@ class FastVoiceProApp(QObject):
             logger.error(f"abort 路径 stop 异常: {e}")
         self._force_idle()
 
+    def _on_auto_stop_main(self, session_id: int, audio_data: bytes, translate: bool):
+        """录音超时自动停止 → 主线程 finalize（和正常释放走相同路径）"""
+        if session_id != self._session_id:
+            logger.debug(f"stale auto_stop signal session={session_id}")
+            return
+        logger.info(f"⏰ 录音超时自动停止: {len(audio_data)} bytes")
+        self._voice_overlay.hide_overlay()
+        if self._current_session:
+            self._current_session.transition(SessionState.FINALIZING)
+        self._trace["asr_in"] = time.perf_counter()
+        self.asr_worker.process_audio(audio_data)
+        self.audio_capture = None
+        # 强制把状态机拉到 IDLE(press 路径会在 ASR 回调后再设)
+        self._transition_state(AppState.IDLE)
+
     def _log_trace(self):
         t = self._trace
         if t["press"] is None or t["inject_done"] is None:
@@ -686,10 +707,9 @@ class FastVoiceProApp(QObject):
 
     def _sync_translate_menu(self):
         cur = self.settings.translate_direction
-        if hasattr(self, '_act_zh2en'):
-            self._act_zh2en.setChecked(cur == "zh2en")
-        if hasattr(self, '_act_en2zh'):
-            self._act_en2zh.setChecked(cur == "en2zh")
+        if hasattr(self, '_translate_actions'):
+            for code, act in self._translate_actions.items():
+                act.setChecked(code == cur)
 
     # ----- 设置窗口（精简版）-----
 
@@ -772,19 +792,20 @@ def main():
         act_overlay.triggered.connect(app.toggle_overlay)
         menu.addAction(act_overlay)
         app._act_overlay = act_overlay
-        # v2.1: 翻译方向子菜单
+        # v2.1: 翻译方向子菜单 (6 语言 × 5 目标 = 30 对)
         menu_translate = QMenu("翻译方向", menu)
-        act_zh2en = QAction("中文 → 英文", menu_translate)
-        act_zh2en.setCheckable(True)
-        act_en2zh = QAction("英文 → 中文", menu_translate)
-        act_en2zh.setCheckable(True)
-        app._act_zh2en = act_zh2en
-        app._act_en2zh = act_en2zh
-        act_zh2en.triggered.connect(lambda: app.set_translate_direction("zh2en"))
-        act_en2zh.triggered.connect(lambda: app.set_translate_direction("en2zh"))
+        app._translate_actions = {}
+        for src, src_name in app.settings.TRANSLATE_LANGS.items():
+            sub = QMenu(src_name, menu_translate)
+            for code, label in app.settings.translate_pairs_by_src[src]:
+                target = label.split(" → ")[1]
+                act = QAction(target, sub)
+                act.setCheckable(True)
+                act.triggered.connect(lambda checked, c=code: app.set_translate_direction(c))
+                app._translate_actions[code] = act
+                sub.addAction(act)
+            menu_translate.addMenu(sub)
         app._sync_translate_menu()
-        menu_translate.addAction(act_zh2en)
-        menu_translate.addAction(act_en2zh)
         menu.addMenu(menu_translate)
         menu.addSeparator()
         act_quit = QAction("退出", menu)

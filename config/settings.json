@@ -11,10 +11,10 @@
     }
   },
   "audio": {
-    "sample_rate": 16000,
+    "sample_rate": 8000,
     "channels": 1,
     "chunk_duration": 29,
-    "vad_threshold": 500,
+    "vad_threshold": 200,
     "vad_padding": 300,
     "silence_frames_threshold": 10,
     "preprocess": {
@@ -32,11 +32,11 @@
     "target_language": "en",
     "source_language": "zh",
     "engine": "marianmt",
-    "direction": "zh2en"
+    "direction": "zh2de"
   },
   "cleanup": {
-    "enabled": true,
-    "days": 5
+    "enabled": false,
+    "days": 1
   },
   "text_processing": {
     "use_ai": false,
@@ -44,7 +44,7 @@
     "punctuation_model_path": "external/CT-Transformer-punctuation/cttpunctuator/src/onnx/punc.onnx",
     "fallback_on_error": true,
     "punctuation_model": "ct-transformer",
-    "text_optimize": true
+    "text_optimize": false
   },
   "injection": {
     "method": "clipboard"
