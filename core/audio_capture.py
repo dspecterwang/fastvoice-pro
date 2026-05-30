@@ -398,12 +398,8 @@ class AudioCapture:
         # 但新实例感知不到，只能踩同样的 3s 创建超时。改成模块级健康检查。
         unhealthy, reason = _is_portaudio_unhealthy()
         if unhealthy:
-            logger.error(f"❌ [PA-Health] PortAudio unhealthy ({reason})，跳过本次录音")
-            try:
-                from core import notifier
-                notifier.notify("FastVoice Pro", "⚠️ 麦克风需要重启应用才能恢复")
-            except Exception:
-                pass
+            # Pro v2.0.6: 不再在这里发通知，让 main.py 触发自重启时统一通知
+            logger.error(f"❌ [PA-Health] PortAudio unhealthy ({reason})，跳过本次录音（待自重启）")
             self._is_recording = False
             self._recording_start_time = None
             return False
@@ -416,13 +412,9 @@ class AudioCapture:
             logger.debug("⏳ [Layer 1] 等待上次 close 线程结束（跨实例）...")
             prev_close.join(timeout=2.0)
             if prev_close.is_alive():
-                logger.warning("⚠️ [Layer 1] 上次 close 2s 未结束，标记 unhealthy")
+                # Pro v2.0.6: 不在这里发通知，让 main.py 走自重启路径
+                logger.warning("⚠️ [Layer 1] 上次 close 2s 未结束，标记 unhealthy（待自重启）")
                 _mark_portaudio_unhealthy("close_thread_hang")
-                try:
-                    from core import notifier
-                    notifier.notify("FastVoice Pro", "⚠️ 麦克风异常，建议重启应用")
-                except Exception:
-                    pass
                 self._is_recording = False
                 self._recording_start_time = None
                 return False

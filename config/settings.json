@@ -41,7 +41,8 @@
     "use_punctuation_model": true,
     "punctuation_model_path": "external/CT-Transformer-punctuation/cttpunctuator/src/onnx/punc.onnx",
     "fallback_on_error": true,
-    "punctuation_model": "ct-transformer"
+    "punctuation_model": "ct-transformer",
+    "text_optimize": true
   },
   "injection": {
     "method": "clipboard"

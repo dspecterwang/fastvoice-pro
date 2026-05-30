@@ -1,5 +1,31 @@
 # Changelog
 
+## [Pro v2.0.6] - 2026-05-22
+
+### 修复
+- **PortAudio 死锁后无法在进程内恢复 → 触发自重启**：`core/restart_guard.py`（新）+ `main.py` + `core/audio_capture.py`
+  - 现象（2026-05-22 09:10 日志）：v2.0.5 的 watchdog 正确识别了 deadlock
+    并标 `_PA_UNHEALTHY`，但 `_try_reinit_portaudio_with_timeout(5s)` 永远超时
+    （`sd._terminate()` 自己也要拿被卡住 `stream.stop()` 持有的同一把 PortAudio
+    C 层 mutex）。后续按键 fail-fast 不再卡 3s，但用户仍然必须**手动重启**才能继续录音
+  - 根因：PortAudio 在 macOS 的 `PaMacCore_BlockedTask` 一旦死锁，进程内**任何**
+    reinit 都拿不到锁。这不是代码 bug，是 PortAudio 的固有行为
+  - 修复：新增 `core/restart_guard.py` 进程级自愈
+    - `_handle_press` 检测到 `start_recording()` 失败 + `_is_portaudio_unhealthy()` 为真
+    - 写 marker 到 `storage/.restart_marker.json`（含 reason / ts / pid_old）
+    - 通知用户「麦克风死锁，应用正在自动重启…」
+    - 删 pid file（避免新进程被单实例锁挡住）
+    - `os.execv(sys.executable, [sys.executable] + sys.argv)` 原地替换进程映像
+    - py2app bundle 下 `sys.executable` 指向 bundle 内 python，行为等价
+  - 启动早期 `consume_restart_marker()`：检测 marker → 读后立即删 → 1.5s 后通知
+    用户「✅ 麦克风已恢复」（marker 60s TTL 防 stale）
+  - 清理重复通知：audio_capture 里 unhealthy / close_hang_3s 不再单独 notify，
+    统一由 main.py 触发自重启时通知
+  - 设计哲学（继承 fastvoice v1.5.7/v1.5.8）：**小手术、不换器官**
+    - 不引入子进程 IPC（py2app 打包路线不熟，风险大）
+    - 不迁移到 AVAudioEngine（沉淀的 abandoned/late_stream/daemon-close 经验全废）
+    - 进程自重启 = 用户感知 ≈ 一次闪烁，零代码爆炸
+
 ## [Pro v2.0.5] - 2026-05-21
 
 ### 修复
